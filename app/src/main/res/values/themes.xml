@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.DocTm" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0D0D11</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#D4F83D</item>
+    </style>
+    <color name="launcher_background">#0D0D11</color>
+</resources>
