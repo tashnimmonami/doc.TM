@@ -58,6 +58,23 @@ fun ToolPage(
     accent: androidx.compose.ui.graphics.Color = DocColors.Lime,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    ToolFrame(title, back, accent) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = DocStyle.gutter, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun ToolFrame(
+    title: Int,
+    back: () -> Unit,
+    accent: androidx.compose.ui.graphics.Color,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 690.dp).fillMaxWidth()) {
             Row(
@@ -69,12 +86,7 @@ fun ToolPage(
                 Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = DocColors.Text)
             }
             HorizontalDivider(Modifier.padding(horizontal = DocStyle.gutter), color = accent.copy(alpha = .28f))
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = DocStyle.gutter, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                content = content,
-            )
+            content()
         }
     }
 }
@@ -96,8 +108,6 @@ fun Catalog(category: Category?, searchable: Boolean, back: () -> Unit, open: (T
             OutlinedTextField(query, { query = it.take(80) }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.search_tools)) }, singleLine = true)
         }
-        if (category == Category.SCAN) Text(stringResource(R.string.camera_planned))
-        if (category == Category.MERGE) Text(stringResource(R.string.pdf_editing_planned))
         if (shown.isEmpty() && searchable) Text(stringResource(R.string.no_tools))
         for (tool in shown) {
             Column(
@@ -151,7 +161,6 @@ fun Settings(app: DocApplication, settings: UserSettings, back: () -> Unit, navi
             Switch(settings.haptics, { enabled -> change { app.preferences.setHaptics(enabled) } },
                 modifier = Modifier.semantics { contentDescription = haptics })
         }
-        Text(stringResource(R.string.scan_settings_planned), color = DocColors.Muted)
         OutlinedButton(onClick = {
             scope.launch {
                 val cleaned = withContext(Dispatchers.IO) { app.sessions.clearInactive() }
@@ -176,6 +185,10 @@ fun Information(title: Int, body: Int?, back: () -> Unit) {
             val context = LocalContext.current
             var selected by rememberSaveable { mutableStateOf<String?>(null) }
             val licenses = listOf(
+                "OpenCV" to "opencv",
+                "PDFBox-Android" to "pdfbox_android_license",
+                "PDFBox notices" to "pdfbox_android_notice",
+                "Bouncy Castle" to "bouncy_castle",
                 "Space Grotesk" to "space_grotesk",
                 "Manrope" to "manrope",
                 "JetBrains Mono" to "jetbrains_mono",

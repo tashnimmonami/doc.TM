@@ -17,16 +17,19 @@ enum class Tool(
     @StringRes val title: Int,
     @StringRes val description: Int,
 ) {
+    SCAN(Category.SCAN, R.string.scan_document, R.string.scan_document_desc),
     RESIZE(Category.RESIZE, R.string.resize_image, R.string.resize_image_desc),
     EDIT(Category.RESIZE, R.string.edit_image, R.string.edit_image_desc),
     CONVERT(Category.CONVERT, R.string.convert_image, R.string.convert_image_desc),
     PDF(Category.CONVERT, R.string.image_pdf, R.string.image_pdf_desc),
+    PDF_VIEW(Category.MORE, R.string.pdf_view, R.string.pdf_view_desc),
+    PDF_EDIT(Category.MERGE, R.string.pdf_edit, R.string.pdf_edit_desc),
+    PDF_IMAGES(Category.CONVERT, R.string.pdf_images, R.string.pdf_images_desc),
     COMPRESS(Category.COMPRESS, R.string.compress_image, R.string.compress_image_desc),
     CLEAN(Category.MORE, R.string.clean_image, R.string.clean_image_desc),
 }
 
 fun toolsFor(category: Category): List<Tool> = when (category) {
-    Category.SCAN -> listOf(Tool.PDF)
     Category.MORE -> Tool.entries.toList()
     else -> Tool.entries.filter { it.category == category }
 }

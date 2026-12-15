@@ -16,6 +16,7 @@ class HomeNavigationTest {
         compose.onNodeWithText("Resize").performClick()
         compose.onNodeWithText("Resize image").performClick()
         compose.onNodeWithText("Select image").assertIsDisplayed()
+        compose.onNodeWithText("Select image batch").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Scan. Resize. Convert.").assertIsDisplayed()

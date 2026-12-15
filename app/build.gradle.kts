@@ -18,6 +18,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    packaging.resources.merges += setOf("META-INF/LICENSE", "META-INF/NOTICE", "META-INF/LICENSE.txt", "META-INF/NOTICE.txt")
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -48,6 +50,14 @@ dependencies {
     implementation(libs.navigation)
     implementation(libs.datastore)
     implementation(libs.exif)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.opencv)
+    implementation(libs.pdfbox)
+    implementation(libs.bcprov)
+    implementation(libs.bcpkix)
+    implementation(libs.bcutil)
     implementation(libs.coroutines)
     debugImplementation(libs.compose.tooling)
     debugImplementation(libs.compose.test.manifest)

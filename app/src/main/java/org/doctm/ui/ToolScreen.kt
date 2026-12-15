@@ -4,18 +4,23 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -34,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,18 +58,24 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 import org.doctm.R
 import org.doctm.data.PickImage
 import org.doctm.data.PickImages
 import org.doctm.data.SaveDocument
 import org.doctm.data.UserSettings
+import org.doctm.processing.CropInsets
 import org.doctm.processing.CropRatio
 import org.doctm.processing.Failure
 import org.doctm.processing.Options
 import org.doctm.processing.OutputFormat
 import org.doctm.processing.PaperSize
+import org.doctm.processing.Pixels
 import org.doctm.processing.ResizeMode
+import org.doctm.processing.SourceImage
+import org.doctm.processing.outputDimensions
 
 private enum class Confirm { DISCARD, EXIT, REMOVE }
 private val inputTypes = arrayOf("image/jpeg", "image/png", "image/webp")
@@ -74,8 +86,12 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
     val context = LocalContext.current
     val accent = tool.category.accent
     val source = state.sources.getOrNull(state.previewIndex)
-    val result = state.result
+    val outputs = state.outputs
+    val result = outputs?.items?.getOrNull(if (tool == Tool.PDF) 0 else state.previewIndex)
+    val supportsBatch = tool == Tool.RESIZE || tool == Tool.COMPRESS
+    val isBatch = supportsBatch && state.sources.size > 1
     val busy = state.operation != null
+    var reorder by rememberSaveable { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
     var localMessage by rememberSaveable { mutableStateOf<Int?>(null) }
     val single = rememberLauncherForActivityResult(PickImage()) { uri -> uri?.let { model.select(listOf(it)) } }
@@ -90,13 +106,20 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
             }
         )
     }
-    var resize by rememberSaveable { mutableStateOf(ResizeMode.WIDTH) }
+    var pixelResize by rememberSaveable { mutableStateOf(ResizeMode.WIDTH) }
+    var byPercentage by rememberSaveable { mutableStateOf(false) }
+    val resize = if (byPercentage) ResizeMode.PERCENT else pixelResize
     var width by rememberSaveable { mutableStateOf("") }
     var height by rememberSaveable { mutableStateOf("") }
     var percent by rememberSaveable { mutableStateOf("100") }
     var rotation by rememberSaveable { mutableIntStateOf(0) }
     var crop by rememberSaveable { mutableStateOf(CropRatio.ORIGINAL) }
     var flip by rememberSaveable { mutableStateOf(false) }
+    var flipVertical by rememberSaveable { mutableStateOf(false) }
+    var cropLeft by rememberSaveable { mutableIntStateOf(0) }
+    var cropTop by rememberSaveable { mutableIntStateOf(0) }
+    var cropRight by rememberSaveable { mutableIntStateOf(0) }
+    var cropBottom by rememberSaveable { mutableIntStateOf(0) }
     var quality by rememberSaveable { mutableIntStateOf(settings.quality) }
     var target by rememberSaveable { mutableStateOf("") }
     var targetMb by rememberSaveable { mutableStateOf(false) }
@@ -104,9 +127,60 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
     var margin by rememberSaveable { mutableIntStateOf(24) }
     var compare by rememberSaveable { mutableStateOf(false) }
 
+    val cropInsets = CropInsets(cropLeft, cropTop, cropRight, cropBottom)
+    val options = Options(
+        format = format,
+        quality = quality,
+        resize = resize.takeIf { tool == Tool.RESIZE },
+        width = width.toIntOrNull() ?: source?.info?.pixels?.width?.takeIf { !isBatch && width.isBlank() },
+        height = height.toIntOrNull() ?: source?.info?.pixels?.height?.takeIf { !isBatch && height.isBlank() },
+        percentage = percent.toIntOrNull(),
+        rotation = rotation,
+        targetBytes = target.toLongOrNull()?.times(if (targetMb) 1_000_000L else 1_000L),
+        paper = paper,
+        margin = margin,
+        crop = crop,
+        flip = flip,
+        flipVertical = flipVertical,
+        cropInsets = cropInsets,
+    )
+    val editOptions = remember(format, rotation, crop, cropInsets, flip, flipVertical) {
+        Options(format, rotation = rotation, crop = crop, cropInsets = cropInsets, flip = flip, flipVertical = flipVertical)
+    }
+    val edited by produceState<Bitmap?>(null, source, editOptions, busy, outputs) {
+        value = null
+        if (tool == Tool.EDIT && source != null && !busy && outputs == null) {
+            delay(85)
+            value = model.editPreview(source, editOptions)
+        }
+    }
+
+    var pendingName by rememberSaveable { mutableStateOf<String?>(null) }
     val saveMime = result?.format?.mime ?: format.mime
-    val save = rememberLauncherForActivityResult(remember(saveMime) { SaveDocument(saveMime) }) { uri ->
-        uri?.let(model::save)
+    val onSave: (Uri?) -> Unit = { uri ->
+        val name = pendingName
+        pendingName = null
+        if (uri != null && name != null) model.save(uri, name)
+    }
+    val save = rememberLauncherForActivityResult(remember(saveMime) { SaveDocument(saveMime) }, onSave)
+    val saveArchive = rememberLauncherForActivityResult(SaveDocument("application/zip"), onSave)
+
+    fun share(file: File, mime: String) {
+        localMessage = null
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(share, null))
+        } catch (_: ActivityNotFoundException) {
+            localMessage = R.string.share_error
+        } catch (_: IllegalArgumentException) {
+            localMessage = R.string.share_error
+        }
     }
     fun close() {
         if (busy && state.operation == Operation.SAVE) return
@@ -119,37 +193,43 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
         if (source == null) {
             Text(stringResource(R.string.supported_images), style = MaterialTheme.typography.bodyMedium)
         }
-        if (!busy && result == null) {
-            Button(
-                onClick = {
-                    localMessage = null
-                    try {
-                        if (tool == Tool.PDF) multiple.launch(inputTypes) else single.launch(inputTypes)
-                    } catch (_: ActivityNotFoundException) {
-                        localMessage = R.string.picker_error
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = DocColors.Background),
-            ) {
-                Text(stringResource(
-                    if (source != null) R.string.replace_source else if (tool == Tool.PDF) R.string.select_images else R.string.select_image
-                ))
+        if (!busy && outputs == null) {
+            ActionRow {
+                Button(
+                    onClick = {
+                        localMessage = null
+                        try {
+                            if (tool == Tool.PDF) multiple.launch(inputTypes) else single.launch(inputTypes)
+                        } catch (_: ActivityNotFoundException) {
+                            localMessage = R.string.picker_error
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = DocColors.Background),
+                ) {
+                    Text(stringResource(
+                        if (source != null) R.string.replace_source else if (tool == Tool.PDF) R.string.select_images else R.string.select_image
+                    ))
+                }
+                if (supportsBatch) {
+                    OutlinedButton(onClick = {
+                        localMessage = null
+                        try { multiple.launch(inputTypes) }
+                        catch (_: ActivityNotFoundException) { localMessage = R.string.picker_error }
+                    }) { Text(stringResource(R.string.select_batch)) }
+                }
             }
         }
-        if (source != null && result == null) {
-            ImagePreview(source.preview, R.string.source_preview)
+        if (source != null && outputs == null) {
+            ImagePreview(edited ?: source.preview, if (edited == null) R.string.source_preview else R.string.edit_preview)
             val pixels = source.info.pixels
-            TechnicalText(stringResource(R.string.image_details, pixels.width, pixels.height, byteLabel(source.bytes)))
-            if (tool == Tool.PDF) {
-                TechnicalText(stringResource(R.string.page_position, state.previewIndex + 1, state.sources.size))
-                ActionRow {
-                    OutlinedButton({ model.browse(state.previewIndex - 1) }, enabled = state.previewIndex > 0) { Text(stringResource(R.string.previous)) }
-                    OutlinedButton({ model.browse(state.previewIndex + 1) }, enabled = state.previewIndex < state.sources.lastIndex) { Text(stringResource(R.string.next)) }
-                }
-                if (state.sources.size > 1 && !busy) {
+            ImageDetails(pixels, source.bytes, source.info.format)
+            if (tool == Tool.PDF || isBatch) {
+                BrowseFiles(state.previewIndex, state.sources.size, tool == Tool.PDF, model::browse)
+                if (tool == Tool.PDF && state.sources.size > 1 && !busy) {
                     ActionRow {
                         TextButton({ model.move(-1) }, enabled = state.previewIndex > 0) { Text(stringResource(R.string.move_earlier)) }
                         TextButton({ model.move(1) }, enabled = state.previewIndex < state.sources.lastIndex) { Text(stringResource(R.string.move_later)) }
+                        TextButton({ reorder = true }) { Text(stringResource(R.string.pdf_reorder)) }
                         TextButton({ confirm = Confirm.REMOVE }) { Text(stringResource(R.string.remove_page)) }
                     }
                 }
@@ -157,21 +237,43 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
             if (!busy) {
                 if (tool == Tool.RESIZE) {
                     Text(stringResource(R.string.resize_by), style = MaterialTheme.typography.titleMedium)
-                    Choices(ResizeMode.entries, resize, ::resizeLabel) { resize = it }
+                    ActionRow {
+                        FilterChip(!byPercentage, { byPercentage = false }, label = { Text(stringResource(R.string.pixels_unit)) })
+                        FilterChip(byPercentage, { byPercentage = true }, label = { Text(stringResource(R.string.percentage)) })
+                    }
+                    if (!byPercentage) {
+                        val locked = pixelResize != ResizeMode.EXACT
+                        FilterChip(locked, {
+                            pixelResize = if (locked) ResizeMode.EXACT else ResizeMode.WIDTH
+                        }, label = { Text(stringResource(R.string.lock_aspect_ratio)) })
+                        if (locked) {
+                            Choices(listOf(ResizeMode.WIDTH, ResizeMode.HEIGHT), pixelResize, ::resizeLabel) { pixelResize = it }
+                        }
+                    }
                     if (resize == ResizeMode.EXACT || resize == ResizeMode.WIDTH) {
-                        NumberField(width, { width = it }, R.string.width, pixels.width.toString())
+                        NumberField(width, { width = it }, R.string.width, pixels.width.toString().takeUnless { isBatch })
                     }
                     if (resize == ResizeMode.EXACT || resize == ResizeMode.HEIGHT) {
-                        NumberField(height, { height = it }, R.string.height, pixels.height.toString())
+                        NumberField(height, { height = it }, R.string.height, pixels.height.toString().takeUnless { isBatch })
                     }
                     if (resize == ResizeMode.PERCENT) NumberField(percent, { percent = it }, R.string.percentage)
+                    val planned = runCatching { outputDimensions(pixels, options) }.getOrNull()
+                    if (planned != null) TechnicalText(stringResource(R.string.planned_size, planned.width, planned.height))
                 }
                 if (tool == Tool.EDIT) {
                     Text(stringResource(R.string.crop), style = MaterialTheme.typography.titleMedium)
                     Choices(CropRatio.entries, crop, ::cropLabel) { crop = it }
+                    if (crop == CropRatio.FREEFORM) {
+                        Text(stringResource(R.string.crop_insets_help), color = DocColors.Muted)
+                        CropEdge(R.string.crop_left, cropLeft, cropRight) { cropLeft = it }
+                        CropEdge(R.string.crop_right, cropRight, cropLeft) { cropRight = it }
+                        CropEdge(R.string.crop_top, cropTop, cropBottom) { cropTop = it }
+                        CropEdge(R.string.crop_bottom, cropBottom, cropTop) { cropBottom = it }
+                    }
                     ActionRow {
                         OutlinedButton({ rotation = (rotation + 90) % 360 }) { Text(stringResource(R.string.rotate, rotation)) }
                         FilterChip(flip, { flip = !flip }, label = { Text(stringResource(R.string.flip)) })
+                        FilterChip(flipVertical, { flipVertical = !flipVertical }, label = { Text(stringResource(R.string.flip_vertical)) })
                     }
                 }
                 if (tool == Tool.PDF) {
@@ -189,11 +291,14 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                         Text(qualityLabel)
                         Slider(quality.toFloat(), { quality = it.toInt() }, valueRange = 1f..100f,
                             modifier = Modifier.semantics { contentDescription = qualityLabel })
+                    } else if (tool == Tool.COMPRESS) {
+                        Text(stringResource(R.string.png_quality), color = DocColors.Muted)
                     }
                     if (format == OutputFormat.JPEG) Text(stringResource(R.string.jpeg_alpha), color = DocColors.Muted)
                 }
                 if (tool == Tool.COMPRESS) {
                     NumberField(target, { target = it }, R.string.optional_target)
+                    if (isBatch) Text(stringResource(R.string.target_per_image), color = DocColors.Muted)
                     ActionRow {
                         FilterChip(!targetMb, { targetMb = false }, label = { Text(stringResource(R.string.kb)) })
                         FilterChip(targetMb, { targetMb = true }, label = { Text(stringResource(R.string.mb)) })
@@ -207,20 +312,7 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                         if (tool == Tool.COMPRESS && target.isNotBlank() && (amount == null || amount <= 0)) {
                             localMessage = R.string.error_target_number
                         } else {
-                            model.process(tool, Options(
-                                format = format,
-                                quality = quality,
-                                resize = resize.takeIf { tool == Tool.RESIZE },
-                                width = if (width.isBlank()) pixels.width else width.toIntOrNull(),
-                                height = if (height.isBlank()) pixels.height else height.toIntOrNull(),
-                                percentage = percent.toIntOrNull(),
-                                rotation = rotation,
-                                targetBytes = amount?.times(if (targetMb) 1_000_000L else 1_000L),
-                                paper = paper,
-                                margin = margin,
-                                crop = crop,
-                                flip = flip,
-                            ))
+                            model.process(tool, options)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = DocColors.Background),
@@ -234,10 +326,17 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                 else -> R.string.saving
             }
             Text(stringResource(status), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            val done = state.pagesDone
-            if (done != null && state.sources.isNotEmpty()) {
-                LinearProgressIndicator(progress = { done.toFloat() / state.sources.size }, modifier = Modifier.fillMaxWidth(), color = accent)
-                TechnicalText(stringResource(R.string.pages_processed, done, state.sources.size))
+            val progress = state.progress
+            if (progress != null) {
+                LinearProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth(), color = accent)
+                val label = when {
+                    state.operation == Operation.IMPORT -> R.string.files_loaded
+                    tool == Tool.PDF -> R.string.pages_processed
+                    progress.done == progress.total && isBatch -> R.string.packaging_zip
+                    else -> R.string.files_processed
+                }
+                TechnicalText(if (label == R.string.packaging_zip) stringResource(label)
+                    else stringResource(label, progress.done, progress.total))
             } else {
                 CircularProgressIndicator(Modifier.size(30.dp), color = accent)
             }
@@ -252,7 +351,12 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                     Text(stringResource(if (compare) R.string.show_after else R.string.show_before))
                 }
             }
-            result.pixels?.let { TechnicalText(stringResource(R.string.image_details, it.width, it.height, byteLabel(result.bytes))) }
+            if (isBatch) BrowseFiles(state.previewIndex, state.sources.size, false, model::browse)
+            if (compare && source != null) {
+                ImageDetails(source.info.pixels, source.bytes, source.info.format)
+            } else {
+                result.pixels?.let { ImageDetails(it, result.bytes, result.format) }
+            }
             result.pages?.let { TechnicalText(stringResource(R.string.pdf_details, it, byteLabel(result.bytes))) }
             if (tool == Tool.COMPRESS && source != null) {
                 TechnicalText(stringResource(R.string.input_output, byteLabel(source.bytes), byteLabel(result.bytes)))
@@ -260,36 +364,45 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
             ActionRow {
                 Button(onClick = {
                     localMessage = null
+                    pendingName = result.file.name
                     try { save.launch(result.file.name) }
-                    catch (_: ActivityNotFoundException) { localMessage = R.string.picker_error }
-                }, enabled = !busy) { Text(stringResource(R.string.save)) }
-                OutlinedButton(onClick = {
-                    localMessage = null
-                    try {
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", result.file)
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = result.format.mime
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newRawUri(null, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(share, null))
-                    } catch (_: ActivityNotFoundException) {
-                        localMessage = R.string.share_error
-                    } catch (_: IllegalArgumentException) {
-                        localMessage = R.string.share_error
+                    catch (_: ActivityNotFoundException) {
+                        pendingName = null
+                        localMessage = R.string.picker_error
                     }
-                }, enabled = !busy) { Text(stringResource(R.string.share)) }
+                }, enabled = !busy) { Text(stringResource(if (isBatch) R.string.save_image else R.string.save)) }
+                OutlinedButton({ share(result.file, result.format.mime) }, enabled = !busy) {
+                    Text(stringResource(if (isBatch) R.string.share_image else R.string.share))
+                }
                 TextButton(model::editAgain, enabled = !busy) { Text(stringResource(R.string.try_again)) }
+            }
+            outputs?.archive?.let { archive ->
+                ActionRow {
+                    Button(onClick = {
+                        localMessage = null
+                        pendingName = archive.name
+                        try { saveArchive.launch(archive.name) }
+                        catch (_: ActivityNotFoundException) {
+                            pendingName = null
+                            localMessage = R.string.picker_error
+                        }
+                    }, enabled = !busy) { Text(stringResource(R.string.save_batch)) }
+                    OutlinedButton({ share(archive, "application/zip") }, enabled = !busy) {
+                        Text(stringResource(R.string.share_batch))
+                    }
+                }
             }
         }
         if (source != null && !busy) TextButton({ confirm = Confirm.DISCARD }) { Text(stringResource(R.string.discard)) }
+        if (state.cancelled) Text(stringResource(R.string.operation_cancelled), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (state.saved) Text(stringResource(R.string.saved), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         val error = localMessage ?: state.error?.let(::failureLabel)
         error?.let {
             Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
         }
     }
+
+    if (reorder) ImagePageOrder(state.sources, { reorder = false }, model::movePage)
 
     confirm?.let { choice ->
         AlertDialog(
@@ -312,6 +425,59 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
 }
 
 @Composable
+private fun ImagePageOrder(sources: List<SourceImage>, close: () -> Unit, move: (Int, Int) -> Unit) {
+    val ids = remember { sources.mapIndexed { index, page -> page.file to index.toLong() }.toMap() }
+    val order = sources.map { ids.getValue(it.file) }
+    val list = rememberLazyListState()
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.pdf_reorder)) },
+        text = {
+            LazyColumn(state = list, modifier = Modifier.heightIn(max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(sources, key = { _, page -> ids.getValue(page.file) }) { index, page ->
+                    val id = ids.getValue(page.file)
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(remember(page.preview) { page.preview.asImageBitmap() }, null,
+                            Modifier.size(48.dp), contentScale = ContentScale.Fit)
+                        Text(stringResource(R.string.pdf_page_number, index + 1), Modifier.weight(1f))
+                        PageGrip(id, order, list) { dragged, destination ->
+                            move(order.indexOf(dragged), destination)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text(stringResource(R.string.done)) } },
+    )
+}
+
+@Composable
+private fun BrowseFiles(index: Int, count: Int, pages: Boolean, browse: (Int) -> Unit) {
+    TechnicalText(stringResource(if (pages) R.string.page_position else R.string.image_position, index + 1, count))
+    ActionRow {
+        OutlinedButton({ browse(index - 1) }, enabled = index > 0) { Text(stringResource(R.string.previous)) }
+        OutlinedButton({ browse(index + 1) }, enabled = index < count - 1) { Text(stringResource(R.string.next)) }
+    }
+}
+
+@Composable
+private fun ImageDetails(pixels: Pixels, bytes: Long, format: OutputFormat) {
+    TechnicalText(stringResource(R.string.image_format_details, stringResource(formatLabel(format)),
+        pixels.width, pixels.height, byteLabel(bytes)))
+}
+
+@Composable
+private fun CropEdge(label: Int, value: Int, opposite: Int, update: (Int) -> Unit) {
+    val name = stringResource(label, value)
+    Text(name)
+    val max = 99 - opposite
+    Slider(value.toFloat(), { update(it.toInt()) }, enabled = max > 0, valueRange = 0f..max.coerceAtLeast(1).toFloat(),
+        modifier = Modifier.semantics { contentDescription = name })
+}
+
+@Composable
 private fun ImagePreview(bitmap: Bitmap, description: Int) {
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(DocStyle.radius)).background(DocColors.Surface).padding(8.dp),
@@ -330,7 +496,7 @@ fun FormatSelection(format: OutputFormat, select: (OutputFormat) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActionRow(content: @Composable () -> Unit) {
+internal fun ActionRow(content: @Composable () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
 }
 
@@ -354,10 +520,10 @@ private fun NumberField(value: String, update: (String) -> Unit, label: Int, sug
 }
 
 @Composable
-private fun TechnicalText(text: String) = Text(text, fontFamily = CodeFont, color = DocColors.Muted)
+internal fun TechnicalText(text: String) = Text(text, fontFamily = CodeFont, color = DocColors.Muted)
 
 @Composable
-private fun byteLabel(bytes: Long): String = stringResource(R.string.bytes, NumberFormat.getIntegerInstance().format(bytes))
+internal fun byteLabel(bytes: Long): String = stringResource(R.string.bytes, NumberFormat.getIntegerInstance().format(bytes))
 
 private fun resizeLabel(mode: ResizeMode): Int = when (mode) {
     ResizeMode.WIDTH -> R.string.width
@@ -371,11 +537,14 @@ private fun cropLabel(ratio: CropRatio): Int = when (ratio) {
     CropRatio.SQUARE -> R.string.square
     CropRatio.PORTRAIT -> R.string.portrait
     CropRatio.WIDE -> R.string.wide
+    CropRatio.FREEFORM -> R.string.freeform
 }
 
 private fun paperLabel(size: PaperSize): Int = when (size) {
     PaperSize.IMAGE -> R.string.original
     PaperSize.A4 -> R.string.a4
+    PaperSize.A5 -> R.string.a5
+    PaperSize.LEGAL -> R.string.legal
     PaperSize.LETTER -> R.string.letter
 }
 
@@ -386,7 +555,7 @@ private fun formatLabel(format: OutputFormat): Int = when (format) {
     OutputFormat.PDF -> R.string.pdf
 }
 
-private fun failureLabel(failure: Failure): Int = when (failure) {
+internal fun failureLabel(failure: Failure): Int = when (failure) {
     Failure.LIMIT -> R.string.error_limit
     Failure.UNSUPPORTED -> R.string.error_unsupported
     Failure.READ -> R.string.error_read

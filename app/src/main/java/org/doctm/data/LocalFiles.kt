@@ -51,6 +51,11 @@ class LocalFiles(private val context: Context) {
             throw ProcessingFailure(Failure.DESTINATION)
         }
         try {
+            // CREATE_DOCUMENT is the normal entry point. Also refuse a nonempty destination
+            // before opening it for writing, even if a provider exposes it through another URI.
+            val empty = resolver.openInputStream(destination)?.use { it.read() == -1 } ?: false
+            if (!empty) throw ProcessingFailure(Failure.DESTINATION)
+            coroutineContext.ensureActive()
             resolver.openOutputStream(destination, "wt")?.use { output ->
                 file.inputStream().use { copy(it, output, file.length()) }
             } ?: throw ProcessingFailure(Failure.WRITE)

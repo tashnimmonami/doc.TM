@@ -33,7 +33,11 @@ import org.doctm.ui.DocColors
 import org.doctm.ui.DocTheme
 import org.doctm.ui.Home
 import org.doctm.ui.Information
+import org.doctm.ui.PdfScreen
+import org.doctm.ui.PdfViewModel
 import org.doctm.ui.Settings
+import org.doctm.ui.ScanScreen
+import org.doctm.ui.ScanViewModel
 import org.doctm.ui.Tool
 import org.doctm.ui.ToolScreen
 import org.doctm.ui.ToolViewModel
@@ -71,8 +75,20 @@ private fun DocNavigation(app: DocApplication) {
             }
             composable("tool/{tool}", arguments = listOf(navArgument("tool") { type = NavType.StringType })) {
                 val tool = Tool.valueOf(requireNotNull(it.arguments?.getString("tool")))
-                val model: ToolViewModel = viewModel()
-                ToolScreen(tool, settings, model, back)
+                when (tool) {
+                    Tool.SCAN -> {
+                        val model: ScanViewModel = viewModel()
+                        ScanScreen(model, back)
+                    }
+                    Tool.PDF_VIEW, Tool.PDF_EDIT, Tool.PDF_IMAGES -> {
+                        val model: PdfViewModel = viewModel()
+                        PdfScreen(tool, model, back)
+                    }
+                    else -> {
+                        val model: ToolViewModel = viewModel()
+                        ToolScreen(tool, settings, model, back)
+                    }
+                }
             }
             composable("settings") { Settings(app, settings, back, { nav.navigate(it) }) }
             composable("privacy") { Information(R.string.privacy, R.string.privacy_body, back) }

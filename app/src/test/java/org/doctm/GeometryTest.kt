@@ -1,6 +1,9 @@
 package org.doctm
 
+import org.doctm.processing.CropBounds
+import org.doctm.processing.CropInsets
 import org.doctm.processing.CropRatio
+import org.doctm.processing.cropBounds
 import org.doctm.processing.Failure
 import org.doctm.processing.Options
 import org.doctm.processing.OutputFormat
@@ -40,6 +43,17 @@ class GeometryTest {
         }
         assertEquals(Failure.DIMENSIONS, invalid.reason)
         assertEquals(Failure.DIMENSIONS, excessive.reason)
+    }
+
+    @Test fun freeformCoordinatesAndResizeUseTheRotatedImage() {
+        val insets = CropInsets(left = 10, top = 25, right = 20, bottom = 40)
+        assertEquals(CropBounds(120, 400, 960, 960), cropBounds(Pixels(1200, 1600), CropRatio.FREEFORM, insets))
+        val edits = jpg.copy(rotation = 90, crop = CropRatio.FREEFORM, cropInsets = insets)
+        assertEquals(Pixels(840, 560), outputDimensions(original, edits))
+        assertEquals(Pixels(420, 280), outputDimensions(original, edits.copy(resize = ResizeMode.PERCENT, percentage = 50)))
+        assertThrows(ProcessingFailure::class.java) {
+            cropBounds(original, CropRatio.FREEFORM, CropInsets(left = 60, right = 40))
+        }
     }
 
     @Test fun detectsSignaturesAndRejectsAnimatedWebp() {
