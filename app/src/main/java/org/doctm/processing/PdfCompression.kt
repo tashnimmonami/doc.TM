@@ -122,7 +122,7 @@ class PdfCompression(private val pdf: PdfPages, private val renderer: PdfRenderC
         }
     }
 
-    private suspend fun rasterize(
+    internal suspend fun rasterize(
         source: File,
         pages: List<PdfPageInfo>,
         output: File,
@@ -164,7 +164,7 @@ class PdfCompression(private val pdf: PdfPages, private val renderer: PdfRenderC
         false
     }
 
-    private data class RasterSettings(val side: Int, val quality: Int)
+    internal data class RasterSettings(val side: Int, val quality: Int)
     private companion object {
         val rasterSettings = listOf(
             RasterSettings(2200, 88), RasterSettings(1800, 78), RasterSettings(1500, 68),

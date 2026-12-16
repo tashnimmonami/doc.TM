@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -34,6 +35,9 @@ class PdfRenderClient(context: Context) {
                 try {
                     withTimeoutOrNull(30_000) { request(page, output, side, format, enlarge, quality) }
                         ?: throw PdfException(PdfProblem.RENDER)
+                } catch (cancelled: CancellationException) {
+                    disconnect()
+                    throw cancelled
                 } catch (error: PdfException) {
                     if (error.problem == PdfProblem.RENDER) disconnect()
                     throw error

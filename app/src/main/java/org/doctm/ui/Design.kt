@@ -59,7 +59,6 @@ object DocColors {
     val Violet = Color(0xFFA477F5)
     val Orange = Color(0xFFFF873E)
     val Blue = Color(0xFF659BFF)
-    val Yellow = Color(0xFFFFE34F)
 }
 
 object DocStyle {
@@ -110,7 +109,7 @@ val Category.accent: Color get() = when (this) {
 }
 
 enum class Glyph {
-    SEARCH, SETTINGS, BACK, SHIELD, BOLT, CODE, SCAN, RESIZE, CONVERT, MERGE, COMPRESS, MORE,
+    SEARCH, SETTINGS, BACK, SHIELD, BOLT, SCAN, RESIZE, CONVERT, MERGE, COMPRESS, MORE,
 }
 
 @Composable
@@ -137,7 +136,6 @@ fun Mark(glyph: Glyph, tint: Color, modifier: Modifier = Modifier.size(22.dp)) {
             Glyph.BACK -> { lines(11f, 5f, 4f, 12f, 11f, 19f); lines(4f, 12f, 21f, 12f) }
             Glyph.SHIELD -> { lines(12f, 3f, 20f, 6f, 19f, 15f, 12f, 21f, 5f, 15f, 4f, 6f, 12f, 3f); lines(8f, 12f, 11f, 15f, 16f, 9f) }
             Glyph.BOLT -> lines(13f, 2f, 5f, 13f, 11f, 13f, 10f, 22f, 19f, 10f, 13f, 10f, 13f, 2f)
-            Glyph.CODE -> { lines(8f, 7f, 3f, 12f, 8f, 17f); lines(16f, 7f, 21f, 12f, 16f, 17f); lines(14f, 5f, 10f, 19f) }
             Glyph.SCAN -> {
                 lines(4f, 9f, 4f, 4f, 9f, 4f); lines(15f, 4f, 20f, 4f, 20f, 9f)
                 lines(20f, 15f, 20f, 20f, 15f, 20f); lines(9f, 20f, 4f, 20f, 4f, 15f)

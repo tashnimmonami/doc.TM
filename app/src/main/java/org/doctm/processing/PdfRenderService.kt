@@ -36,8 +36,13 @@ class PdfRenderService : Service() {
 
     override fun onDestroy() {
         Handler(thread.looper).post {
-            document?.close()
-            thread.quitSafely()
+            try {
+                document?.close()
+            } finally {
+                document = null
+                identity = null
+                thread.quitSafely()
+            }
         }
         super.onDestroy()
     }

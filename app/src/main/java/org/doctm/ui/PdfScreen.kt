@@ -1,7 +1,6 @@
 package org.doctm.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -72,10 +71,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import org.doctm.R
+import org.doctm.data.exportShareIntent
 import org.doctm.data.FormRequirement
 import org.doctm.data.PickImage
 import org.doctm.data.PickImages
@@ -168,14 +167,7 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
     fun share(result: PdfResult) {
         message = null
         try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", result.file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = result.mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri(null, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(send, null))
+            context.startActivity(Intent.createChooser(exportShareIntent(context, result.file, result.mime), null))
         } catch (_: ActivityNotFoundException) {
             message = R.string.share_error
         } catch (_: IllegalArgumentException) {

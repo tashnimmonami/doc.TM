@@ -2,7 +2,6 @@ package org.doctm.ui
 
 import android.Manifest
 import androidx.camera.core.ImageCapture
-import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -57,12 +56,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +71,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.doctm.R
+import org.doctm.data.exportShareIntent
 import org.doctm.data.PickImages
 import org.doctm.data.SaveDocument
 import org.doctm.processing.ImageEngine
@@ -79,6 +79,7 @@ import org.doctm.processing.MAX_PAGES
 import org.doctm.processing.ScanCorners
 import org.doctm.processing.ScanExport
 import org.doctm.processing.ScanFilter
+import org.doctm.processing.OcrLanguage
 import org.doctm.processing.ScanFormat
 import org.doctm.processing.ScanPage
 import org.doctm.processing.ScanPoint
@@ -87,12 +88,13 @@ import org.doctm.processing.previewScanPdf
 import kotlin.math.roundToInt
 
 @Composable
-fun ScanScreen(model: ScanViewModel, back: () -> Unit) {
+fun ScanScreen(model: ScanViewModel, back: () -> Unit, assignment: Boolean = false) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     fun hasCameraPermission() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
         PackageManager.PERMISSION_GRANTED
 
+    var language by rememberSaveable { mutableStateOf(OcrLanguage.ENGLISH) }
     var granted by remember { mutableStateOf(hasCameraPermission()) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var auto by rememberSaveable { mutableStateOf(false) }
@@ -154,14 +156,7 @@ fun ScanScreen(model: ScanViewModel, back: () -> Unit) {
 
     fun share(file: File, mime: String) {
         try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri(null, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(intent, null))
+            context.startActivity(Intent.createChooser(exportShareIntent(context, file, mime), null))
         } catch (_: RuntimeException) {
             model.message(R.string.share_error)
         }
@@ -172,7 +167,10 @@ fun ScanScreen(model: ScanViewModel, back: () -> Unit) {
     val export = state.export
     key(export != null, activePage?.file, state.camera) {
         CompositionLocalProvider(LocalContentColor provides DocColors.Text) {
-            ToolPage(R.string.scan_document, ::navigateBack, DocColors.Pink) {
+            ToolPage(if (assignment) R.string.workflow_scan else R.string.scan_document, ::navigateBack, DocColors.Pink) {
+                if (assignment && state.pages.isEmpty() && !state.camera) {
+                    Text(stringResource(R.string.workflow_scan_help), color = DocColors.Muted)
+                }
                 state.message?.let {
                     Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
@@ -221,7 +219,7 @@ fun ScanScreen(model: ScanViewModel, back: () -> Unit) {
                         if (state.pages.size >= MAX_PAGES) Text(stringResource(R.string.scan_page_limit))
                         if (state.pages.isNotEmpty()) {
                             if (state.camera) ScanAction(R.string.scan_edit_pages, { model.camera(false) }, !state.busy)
-                            else ScanPages(state, model) { confirmDiscard = true }
+                            else ScanPages(state, model, assignment, language, { language = it }) { confirmDiscard = true }
                         }
                     }
                 }
@@ -252,7 +250,10 @@ fun ScanScreen(model: ScanViewModel, back: () -> Unit) {
 }
 
 @Composable
-private fun ScanPages(state: ScanState, model: ScanViewModel, discard: () -> Unit) {
+private fun ScanPages(
+    state: ScanState, model: ScanViewModel, assignment: Boolean, language: OcrLanguage,
+    selectLanguage: (OcrLanguage) -> Unit, discard: () -> Unit,
+) {
     Text(stringResource(R.string.scan_pages, state.pages.size), style = MaterialTheme.typography.titleMedium)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(state.pages, key = { _, page -> page.file.name }) { index, page ->
@@ -260,7 +261,7 @@ private fun ScanPages(state: ScanState, model: ScanViewModel, discard: () -> Uni
             Column(Modifier.width(148.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val label = stringResource(R.string.scan_edit_page, index + 1)
                 Box(Modifier.fillMaxWidth().height(104.dp).background(DocColors.Surface)
-                    .clickable(enabled = !state.busy, onClickLabel = label) { model.select(index) }) {
+                    .clickable(enabled = !state.busy, onClickLabel = label, role = Role.Button) { model.select(index) }) {
                     thumbnail.bitmap?.let { bitmap ->
                         Image(remember(bitmap) { bitmap.asImageBitmap() }, label, Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit)
@@ -274,6 +275,10 @@ private fun ScanPages(state: ScanState, model: ScanViewModel, discard: () -> Uni
         }
     }
     Text(stringResource(R.string.scan_export), style = MaterialTheme.typography.titleMedium)
+    if (assignment && !state.busy) {
+        WorkflowLanguages(language, selectLanguage)
+        ScanAction(R.string.workflow_scan_export, { model.export(ScanFormat.PDF, language) })
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (format in ScanFormat.entries) {
             val label = when (format) {

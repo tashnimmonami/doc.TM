@@ -285,18 +285,29 @@ class ImageEngine {
         previewSide: Int = 640,
         byteBudget: Long = MAX_EXPORT_BYTES,
         allowPdf: Boolean = false,
+    ): Export = export(source.file, source.info, directory, options, basename, previewSide, byteBudget, allowPdf)
+
+    internal suspend fun export(
+        input: File,
+        info: ImageInfo,
+        directory: File,
+        options: Options,
+        basename: String,
+        previewSide: Int,
+        byteBudget: Long,
+        allowPdf: Boolean = false,
     ): Export {
         if ((!allowPdf && options.format == OutputFormat.PDF) || options.quality !in 1..100) {
             throw ProcessingFailure(Failure.UNSUPPORTED)
         }
         val target = SizeTarget(options.minimumBytes, options.targetBytes)
         target.validate()
-        val size = outputDimensions(source.info.pixels, options)
+        val size = outputDimensions(info.pixels, options)
         val file = File(directory, "$basename.${options.format.extension}")
         var verified = false
         try {
             checkWorkingSpace(directory, target.minimum ?: 0)
-            val bitmap = render(source.file, source.info, size, options)
+            val bitmap = render(input, info, size, options)
             try {
                 val limit = minOf(byteBudget, target.maximum ?: byteBudget)
                 val jpeg = if (options.format == OutputFormat.PDF) File.createTempFile("form-", ".jpg", directory) else null

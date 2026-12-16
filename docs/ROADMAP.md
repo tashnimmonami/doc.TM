@@ -11,3 +11,7 @@
 9. Accessibility, performance and release validation. The supplied specification ends partway through this phase heading.
 
 Initial tools from later phases can exercise the shared workflow early. Advanced Office formats, redaction and cryptographic signing require dedicated evaluation.
+
+## Phase 10
+
+Prepare the first public open-source candidate as v0.1.0. Validate the advertised tool matrix, finish release documentation, verify the optimized APK and native packaging, and prepare owner-managed signing and GitHub distribution. [Versioned release checklist](releases/v0.1.0-checklist.md)

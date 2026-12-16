@@ -20,13 +20,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -83,7 +84,8 @@ fun ToolFrame(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 LabeledIcon(R.string.back, Glyph.BACK, back)
-                Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = DocColors.Text)
+                Text(stringResource(title), Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, color = DocColors.Text)
             }
             HorizontalDivider(Modifier.padding(horizontal = DocStyle.gutter), color = accent.copy(alpha = .28f))
             content()
@@ -92,14 +94,18 @@ fun ToolFrame(
 }
 
 @Composable
-fun Catalog(category: Category?, searchable: Boolean, back: () -> Unit, open: (Tool) -> Unit) {
+fun Catalog(
+    category: Category?, searchable: Boolean, favorites: Set<String>, favorite: (Tool) -> Unit,
+    back: () -> Unit, open: (Tool) -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
+    var onlyFavorites by rememberSaveable { mutableStateOf(false) }
     val available = category?.let(::toolsFor) ?: Tool.entries
     val shown = available.filter {
         val prefix = stringResource(it.title)
         val detail = stringResource(it.description)
         val grouping = stringResource(it.category.title)
-        query.trim().split(Regex("\\s+")).all { term ->
+        (!onlyFavorites || it.name in favorites) && query.trim().split(Regex("\\s+")).all { term ->
             "$prefix $detail $grouping".contains(term, ignoreCase = true)
         }
     }
@@ -107,17 +113,26 @@ fun Catalog(category: Category?, searchable: Boolean, back: () -> Unit, open: (T
         if (searchable) {
             OutlinedTextField(query, { query = it.take(80) }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.search_tools)) }, singleLine = true)
+            ScanSwitch(R.string.favorites_only, onlyFavorites, true) { onlyFavorites = it }
         }
         if (shown.isEmpty() && searchable) Text(stringResource(R.string.no_tools))
         for (tool in shown) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(DocStyle.radius)).background(DocColors.Surface)
-                    .clickable(role = Role.Button) { open(tool) }.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(stringResource(tool.title), color = category?.accent ?: tool.category.accent,
-                    style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(tool.description), color = DocColors.Muted)
+            val title = stringResource(tool.title)
+            val selected = tool.name in favorites
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(DocStyle.radius)).background(DocColors.Surface)) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open(tool) }.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(title, color = category?.accent ?: tool.category.accent,
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(tool.description), color = DocColors.Muted)
+                }
+                val label = stringResource(if (selected) R.string.favorite_remove_tool else R.string.favorite_add_tool, title)
+                TextButton({ favorite(tool) }, Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp)
+                    .semantics { contentDescription = label }) {
+                    Text(stringResource(if (selected) R.string.favorite_remove else R.string.favorite_add))
+                }
             }
         }
     }
@@ -143,7 +158,8 @@ fun Settings(app: DocApplication, settings: UserSettings, back: () -> Unit, navi
     ToolPage(R.string.settings, back) {
         OutlinedTextField(name ?: settings.displayName, { name = it.take(40) }, Modifier.fillMaxWidth(),
             singleLine = true, label = { Text(stringResource(R.string.display_name)) })
-        OutlinedButton(onClick = { change { app.preferences.setName(name ?: settings.displayName) } }) {
+        OutlinedButton(onClick = { change { app.preferences.setName(name ?: settings.displayName) } },
+            modifier = Modifier.heightIn(min = 48.dp)) {
             Text(stringResource(R.string.save_name))
         }
         FormatSelection(settings.format) { choice -> change { app.preferences.setFormat(choice) } }
@@ -155,22 +171,19 @@ fun Settings(app: DocApplication, settings: UserSettings, back: () -> Unit, navi
             onValueChangeFinished = { change { app.preferences.setQuality(displayedQuality.toInt()) } },
             modifier = Modifier.semantics { contentDescription = qualityLabel },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.haptics), Modifier.weight(1f))
-            val haptics = stringResource(R.string.haptics)
-            Switch(settings.haptics, { enabled -> change { app.preferences.setHaptics(enabled) } },
-                modifier = Modifier.semantics { contentDescription = haptics })
+        ScanSwitch(R.string.haptics, settings.haptics, true) { enabled ->
+            change { app.preferences.setHaptics(enabled) }
         }
         OutlinedButton(onClick = {
             scope.launch {
                 val cleaned = withContext(Dispatchers.IO) { app.sessions.clearInactive() }
                 message = if (cleaned) R.string.cache_cleared else R.string.cache_error
             }
-        }) { Text(stringResource(R.string.clear_cache)) }
+        }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.clear_cache)) }
         message?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         HorizontalDivider(color = DocColors.Elevated)
         for ((label, route) in listOf(R.string.privacy to "privacy", R.string.licenses to "licenses", R.string.about to "about")) {
-            TextButton(onClick = { navigate(route) }) { Text(stringResource(label)) }
+            TextButton(onClick = { navigate(route) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(label)) }
         }
         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME), color = DocColors.Muted, fontFamily = CodeFont)
     }
@@ -184,12 +197,15 @@ fun Information(title: Int, body: Int?, back: () -> Unit) {
         } else {
             val context = LocalContext.current
             var selected by rememberSaveable { mutableStateOf<String?>(null) }
+            var page by rememberSaveable(selected) { mutableStateOf(0) }
             val licenses = listOf(
                 "Tesseract4Android · Tesseract · tessdata_fast" to "tesseract_android",
                 "OCR native dependency notices" to "ocr_native_notices",
                 "Noto Sans · Noto Sans Devanagari" to "noto_ocr",
                 "OpenCV" to "opencv",
+                context.getString(R.string.opencv_native_licenses) to "opencv_android_notices",
                 "PDFBox-Android" to "pdfbox_android_license",
+                "commonmark-java" to "commonmark",
                 "PDFBox notices" to "pdfbox_android_notice",
                 "Bouncy Castle" to "bouncy_castle",
                 "Space Grotesk" to "space_grotesk",
@@ -198,16 +214,39 @@ fun Information(title: Int, body: Int?, back: () -> Unit) {
                 "AndroidX · Kotlin · kotlinx.coroutines · Gradle" to "apache_2",
             )
             licenses.forEach { (name, asset) ->
-                OutlinedButton(onClick = { selected = if (selected == asset) null else asset }) { Text(name) }
+                val expansion = stringResource(if (selected == asset) R.string.section_expanded else R.string.section_collapsed)
+                OutlinedButton(onClick = { selected = if (selected == asset) null else asset },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = expansion }) { Text(name) }
                 if (selected == asset) {
-                    val license = remember(asset) {
-                        try {
-                            context.assets.open("licenses/$asset.txt").bufferedReader().use { it.readText() }
-                        } catch (_: IOException) {
-                            null
+                    val license by produceState<List<String>?>(null, asset) {
+                        value = withContext(Dispatchers.IO) {
+                            try {
+                                context.assets.open("licenses/$asset.txt").bufferedReader().use { reader ->
+                                    reader.lineSequence().chunked(100).map { it.joinToString("\n") }.toList()
+                                }
+                            } catch (_: IOException) {
+                                listOf(context.getString(R.string.license_error))
+                            }
                         }
                     }
-                    Text(license ?: stringResource(R.string.license_error), style = MaterialTheme.typography.bodySmall)
+                    val pages = license
+                    if (pages == null) {
+                        Text(stringResource(R.string.loading_license))
+                    } else if (pages.isNotEmpty()) {
+                        val active = page.coerceIn(pages.indices)
+                        if (pages.size > 1) {
+                            TechnicalText(stringResource(R.string.page_position, active + 1, pages.size))
+                            ActionRow {
+                                OutlinedButton({ page = active - 1 }, Modifier.heightIn(min = 48.dp), enabled = active > 0) {
+                                    Text(stringResource(R.string.previous))
+                                }
+                                OutlinedButton({ page = active + 1 }, Modifier.heightIn(min = 48.dp), enabled = active < pages.lastIndex) {
+                                    Text(stringResource(R.string.next))
+                                }
+                            }
+                        }
+                        Text(pages[active], style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

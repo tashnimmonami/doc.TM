@@ -11,10 +11,12 @@ import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.doctm.DocApplication
@@ -26,6 +28,12 @@ import org.doctm.processing.MAX_BATCH_BYTES
 import org.doctm.processing.MAX_PAGES
 import org.doctm.processing.MAX_SOURCE_BYTES
 import org.doctm.processing.ProcessingFailure
+import org.doctm.processing.OcrException
+import org.doctm.processing.OcrLanguage
+import org.doctm.processing.OcrProblem
+import org.doctm.processing.PdfRenderClient
+import org.doctm.processing.WorkflowEngine
+import org.doctm.processing.scanAssignment
 import org.doctm.processing.ScanEngine
 import org.doctm.processing.ScanExport
 import org.doctm.processing.ScanFormat
@@ -46,6 +54,8 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as DocApplication
     private val local = LocalFiles(application)
     val engine = ScanEngine()
+    private val renderer = PdfRenderClient(app)
+    private val workflows by lazy { WorkflowEngine(app, renderer) }
     private val mutable = MutableStateFlow(ScanState())
     val state = mutable.asStateFlow()
     private var session: SessionStore.Session? = null
@@ -170,14 +180,17 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun export(format: ScanFormat) {
+    fun export(format: ScanFormat, assignmentLanguage: OcrLanguage? = null) {
         val pages = current.pages
         if (current.busy || pages.isEmpty()) return
         run {
             val directory = workspace().output
             try {
                 val export = withContext(Dispatchers.IO) {
-                    engine.export(pages, format, directory) { progress(it, pages.size) }
+                    if (assignmentLanguage == null) engine.export(pages, format, directory) { progress(it, pages.size) }
+                    else workflows.scanAssignment(engine, pages, directory, assignmentLanguage) { done, total ->
+                        mutable.update { it.copy(progress = done to total) }
+                    }
                 }
                 current = current.copy(export = export)
             } finally {
@@ -232,6 +245,8 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: CancellationException) {
                 if (!cleared) message(R.string.operation_cancelled)
                 throw error
+            } catch (error: OcrException) {
+                message(if (error.problem == OcrProblem.EMPTY) R.string.workflow_ocr_empty else R.string.ocr_engine_error)
             } catch (error: ProcessingFailure) {
                 message(failureLabel(error.reason))
             } catch (_: IOException) {
@@ -252,6 +267,11 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         cleared = true
+        val pending = operation
+        CoroutineScope(Dispatchers.IO).launch {
+            pending?.join()
+            renderer.close()
+        }
         if (capture == null && operation?.isCompleted != false) closeWorkspace()
     }
 }

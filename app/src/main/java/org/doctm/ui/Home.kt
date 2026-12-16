@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -24,10 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -35,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,20 +52,26 @@ fun Home(
     openSearch: () -> Unit,
     openSettings: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().drawBehind {
-        drawRect(Brush.radialGradient(
+    BoxWithConstraints(Modifier.fillMaxWidth().drawWithCache {
+        val glow = Brush.radialGradient(
             listOf(Color(0xFF26172A), DocColors.Background),
-            center = Offset(size.width * .88f, 0f), radius = size.width * 1.03f,
-        ))
+            center = Offset(size.width * .88f, 0f), radius = (size.width * 1.03f).coerceAtLeast(1f),
+        )
         val stride = 24.dp.toPx()
+        val radius = .65.dp.toPx()
+        val dots = mutableListOf<Offset>()
         var x = stride / 2
         while (x < size.width) {
             var y = stride / 2
             while (y < size.height) {
-                drawCircle(Color.White.copy(alpha = .07f), .65.dp.toPx(), Offset(x, y))
+                dots.add(Offset(x, y))
                 y += stride
             }
             x += stride
+        }
+        onDrawBehind {
+            drawRect(glow)
+            drawPoints(dots, PointMode.Points, Color.White.copy(alpha = .07f), strokeWidth = radius * 2, cap = StrokeCap.Round)
         }
     }, contentAlignment = Alignment.TopCenter) {
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -75,7 +85,7 @@ fun Home(
             Modifier.widthIn(max = 880.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = DocStyle.gutter),
         ) {
-            Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 Wordmark()
                 Spacer(Modifier.weight(1f))
                 LabeledIcon(R.string.search, Glyph.SEARCH, openSearch)
@@ -127,7 +137,7 @@ private fun Hero(displayName: String) {
             Modifier.tornPaper(DocColors.Pink, jagged = true).padding(horizontal = 10.dp, vertical = 4.dp),
             fontFamily = HeadlineFont, fontWeight = FontWeight.Bold, color = DocColors.Background,
         )
-        Text(stringResource(R.string.hero_title), style = MaterialTheme.typography.displaySmall, color = DocColors.Text)
+        Text(stringResource(R.string.hero_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall, color = DocColors.Text)
         Text(stringResource(R.string.hero_offline),
             Modifier.tornPaper(DocColors.Lime, jagged = false).padding(horizontal = 10.dp, vertical = 4.dp),
             fontFamily = HeadlineFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = DocColors.Background)
@@ -185,7 +195,7 @@ private fun PrivacyStrip() {
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        for ((label, glyph) in listOf(R.string.privacy_first to Glyph.SHIELD, R.string.offline to Glyph.BOLT, R.string.open_source to Glyph.CODE)) {
+        for ((label, glyph) in listOf(R.string.privacy_first to Glyph.SHIELD, R.string.offline to Glyph.BOLT)) {
             Row(Modifier.padding(horizontal = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Mark(glyph, DocColors.Background, Modifier.size(15.dp))
                 Text(stringResource(label), color = DocColors.Background, fontFamily = CodeFont, fontSize = 11.sp)

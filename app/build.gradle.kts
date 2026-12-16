@@ -15,7 +15,16 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        ndk.abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     packaging.resources.merges += setOf("META-INF/LICENSE", "META-INF/NOTICE", "META-INF/LICENSE.txt", "META-INF/NOTICE.txt")
@@ -42,7 +51,6 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material)
-    implementation(libs.compose.preview)
     implementation(libs.activity)
     implementation(libs.core)
     implementation(libs.lifecycle.runtime)
@@ -56,12 +64,11 @@ dependencies {
     implementation(libs.opencv)
     implementation(libs.tesseract)
     implementation(libs.pdfbox)
+    implementation(libs.commonmark)
     implementation(libs.bcprov)
     implementation(libs.bcpkix)
     implementation(libs.bcutil)
     implementation(libs.coroutines)
-    debugImplementation(libs.compose.tooling)
-    debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)

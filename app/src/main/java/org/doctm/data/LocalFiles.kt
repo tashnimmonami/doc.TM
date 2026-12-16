@@ -1,11 +1,13 @@
 package org.doctm.data
 
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -14,6 +16,7 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import org.doctm.processing.Failure
 import org.doctm.processing.ProcessingFailure
+import org.doctm.processing.checkWorkingSpace
 
 class PickImage : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
@@ -35,14 +38,23 @@ class LocalFiles(private val context: Context) {
 
     suspend fun stage(uri: Uri, target: File, limit: Long): Long {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw ProcessingFailure(Failure.READ)
+        checkWorkingSpace(requireNotNull(target.parentFile))
+        if (target.exists()) throw ProcessingFailure(Failure.DESTINATION)
+        var committed = false
         try {
-            return resolver.openInputStream(uri)?.use { input ->
+            val bytes = resolver.openInputStream(uri)?.use { input ->
                 target.outputStream().use { copy(input, it, limit) }
             } ?: throw ProcessingFailure(Failure.READ)
-        } catch (error: IOException) {
+            coroutineContext.ensureActive()
+            committed = true
+            return bytes
+        } catch (_: IOException) {
+            checkWorkingSpace(requireNotNull(target.parentFile))
             throw ProcessingFailure(Failure.READ)
-        } catch (error: SecurityException) {
+        } catch (_: SecurityException) {
             throw ProcessingFailure(Failure.READ)
+        } finally {
+            if (!committed) target.delete()
         }
     }
 
@@ -83,5 +95,16 @@ class LocalFiles(private val context: Context) {
             if (total > limit) throw ProcessingFailure(Failure.LIMIT)
             output.write(buffer, 0, count)
         }
+    }
+}
+
+internal fun exportShareIntent(context: Context, file: File, mime: String): Intent {
+    require(file.isFile)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
+    return Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(null, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 }

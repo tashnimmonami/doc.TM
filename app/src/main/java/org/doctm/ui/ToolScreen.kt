@@ -1,7 +1,6 @@
 package org.doctm.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -56,12 +55,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
 import org.doctm.R
+import org.doctm.data.exportShareIntent
 import org.doctm.data.FormRequirement
 import org.doctm.data.PickImage
 import org.doctm.data.PickImages
@@ -210,14 +209,7 @@ fun ToolScreen(
     fun share(file: File, mime: String) {
         localMessage = null
         try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri(null, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(share, null))
+            context.startActivity(Intent.createChooser(exportShareIntent(context, file, mime), null))
         } catch (_: ActivityNotFoundException) {
             localMessage = R.string.share_error
         } catch (_: IllegalArgumentException) {

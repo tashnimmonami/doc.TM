@@ -137,14 +137,22 @@ class PdfPages(context: Context) {
 
     private fun copyBox(box: PDRectangle) = PDRectangle(box.lowerLeftX, box.lowerLeftY, box.width, box.height)
 
-    private fun checkBox(box: PDRectangle) {
+    internal fun checkBox(box: PDRectangle) {
         if (!box.lowerLeftX.isFinite() || !box.lowerLeftY.isFinite() ||
             !box.width.isFinite() || !box.height.isFinite() ||
             box.width < 1 || box.height < 1 || box.width > 20_000 || box.height > 20_000
         ) throw PdfException(PdfProblem.INVALID)
     }
 
-    internal suspend fun <T> withDocument(file: File, scratch: File, read: suspend (PDDocument) -> T): T {
+    internal suspend fun <T> withDocument(file: File, scratch: File, read: suspend (PDDocument) -> T): T =
+        openDocument(file, scratch, null, read)
+
+    internal suspend fun <T> withPassword(file: File, scratch: File, password: String, read: suspend (PDDocument) -> T): T =
+        openDocument(file, scratch, password, read)
+
+    private suspend fun <T> openDocument(
+        file: File, scratch: File, password: String?, read: suspend (PDDocument) -> T,
+    ): T {
         checkHeader(file)
         try {
             val input = RandomAccessBufferedFileInputStream(file)
@@ -155,11 +163,11 @@ class PdfPages(context: Context) {
                 throw error
             }
             try {
-                val parser = PDFParser(input, "", space)
+                val parser = PDFParser(input, password.orEmpty(), space)
                 parser.isLenient = false
                 parser.parse()
                 parser.pdDocument.use {
-                    if (it.isEncrypted) throw PdfException(PdfProblem.ENCRYPTED)
+                    if (it.isEncrypted && password == null) throw PdfException(PdfProblem.ENCRYPTED)
                     if (it.numberOfPages !in 1..PDF_MAX_PAGES) throw PdfException(PdfProblem.LIMIT)
                     return read(it)
                 }

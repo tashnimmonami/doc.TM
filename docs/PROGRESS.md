@@ -89,3 +89,56 @@ Camera scanning and existing PDF editing were pending at this milestone. Form Re
 - All five OCR instrumentation tests passed in a newly created API 36 x86_64 emulator profile with airplane mode enabled and Wi-Fi off. They covered English, Hindi and bilingual recognition, extractable Hindi text, rotated and cropped scanned PDF pages, identical rendered page pixels, no duplicate layer over existing text, cancellation cleanup and edited UTF-8 TXT output. The verification profile was removed after testing.
 - All 11 host tests and all 36 Android instrumentation tests passed on the final debug build.
 - An offline system-picker smoke test imported a synthetic bilingual image and saved a one-page searchable PDF. Poppler extracted both English and Hindi from the saved PDF. The source image stayed byte-identical. Discarding the OCR session left its private cache empty.
+
+## Phase 7 advanced PDF and privacy
+
+- Added an advanced PDF workspace for note annotations, text watermarks, page numbering, handwritten marks, supported AcroForms, form and page flattening, cropping, page canvas adjustment, metadata inspection and metadata removal.
+- Added verified AES-256 revision 6 encryption and owner-authorized password removal. The workspace warns before rewriting detected signed PDFs and keeps passwords in memory for the active operation.
+- Kept permanent redaction disabled. The dependency review, supported operations and separate redaction research are documented in [Advanced PDF and privacy](ADVANCED_PDF.md).
+
+### Phase 7 validation on 16 December 2026
+
+- The debug app and Android test APKs built with JDK 17 and Android SDK 36. All 11 host unit tests and 42 Android instrumentation tests passed. Android tests ran on the API 36 emulator in airplane mode with Wi-Fi off.
+- Synthetic security tests verified AES-256 revision 6, rejection of empty and incorrect passwords, rejection of a reader password with all reader permissions, and owner-authorized removal. Tests also covered signed-document acknowledgement, malformed input rejection, cancellation cleanup and source preservation.
+- Fidelity checks exercised comment annotations, watermark and page-number text, rendered handwritten marks, AcroForm editing and flattening, metadata removal, rotated cropping, canvas resizing and isolated page flattening. The home navigation test reached the workspace through search.
+- Debug APK signature and 16 KiB ZIP alignment checks passed. The installed permissions excluded internet and network-state access.
+- An offline system-picker smoke test imported a synthetic PDF and saved an encrypted copy. Poppler independently identified AES-256, rejected an empty password and extracted the same text after authentication. The source stayed byte-identical.
+
+## Phase 8 offline conversions and workflows
+
+- Added TXT and CommonMark to PDF, batch image conversion with BMP and GIF first-frame input, individual output saves and ZIP export. Conversion and workflow screens show input excerpts or previews, measured result sizes and explicit save, share and discard controls.
+- Added named local workflow presets for combining pages, batch PDF compression and metadata removal, searchable PDFs, application photographs and signature images. The assignment scanner chains page correction, OCR, metadata removal and lossless compression. The tool catalog supports search and an optional favorite filter.
+- Kept Office conversion disabled pending a verified native engine integration. The format matrix, local dependency and Office evaluation are documented in [Offline conversions and workflows](CONVERSIONS_WORKFLOWS.md).
+
+### Phase 8 validation on 16 December 2026
+
+- The debug app and Android test APKs built with JDK 17 and Android SDK 36. All 11 host unit tests and 49 Android instrumentation tests passed. The Android suite ran on the API 36 emulator in airplane mode with Wi-Fi off.
+- Synthetic output fixtures verified every combination of JPG, PNG, WebP, BMP and GIF input with JPG, PNG and WebP output, including animation first-frame selection, dimensions, sampled pixels, ZIP contents and unchanged inputs. Images-to-PDF and PDF-to-image fixtures verified page count and rendered pixels. TXT and Markdown fixtures verified PDF pagination and extracted text.
+- Workflow fixtures exercised PDF ordering, metadata removal, bounded compression, exact photo and signature dimensions, searchable assignment output, preset persistence, favorite search, malformed input and full batch cleanup after cancellation. The assignment test used a synthetic page. No physical camera was used.
+- The debug APK passed signature and 16 KiB ZIP alignment checks. The packaged manifest excludes internet and network-state permissions. The bundled Markdown license and resolved parser checksum were verified.
+- An offline Android system-picker smoke test imported Markdown and saved an A4 PDF. Poppler independently extracted the heading, emphasized text, list, quote, code and link label. The source stayed byte-identical. Discarding the workspace left no files in its private session cache.
+
+## Phase 9 production-readiness audit
+
+- Audited tool routes, processing engines, packaging, permissions, storage, sharing, backups, dependency advisories and offline behavior. The report records the evidence and the remaining release gates. [Production-readiness audit](RELEASE_AUDIT.md)
+- Improved heading semantics, touch targets, license navigation, enlarged-font layout, home drawing, startup cache cleanup and camera buffer reuse. Hardened import staging and render cancellation, centralized read-only sharing and removed unused preview/tooling dependencies.
+- The debug build, 11 host tests and 53 Android tests passed. Android tests ran on a fresh API 36 x86_64 emulator user in airplane mode with Wi-Fi and mobile data disabled. All 19 tool routes opened and the supported processing families were exercised. The original design images and a physical device were unavailable.
+- Reproduced and fixed minimum-API lint errors in the OCR editor and theme. The corrected debug APK passed the full offline suite again. The 200% portrait and tablet-width navigation runs passed on the audit build. The offline picker saved a verified Markdown PDF, and Android denied access to the private share URI without a grant. A camera permission denial kept gallery import available.
+- The final unsigned release built and full release lint ran with 0 errors, 23 warnings and 7 hints. Both app APKs passed ZIP and 64-bit ELF alignment checks, and the packaged permission and backup audits matched the offline policy. No production signing was used.
+- The 200% landscape scanner check initially failed at an off-screen home folder. The scanner remained reachable by scrolling. After updating the test to scroll before tapping, all three landscape checks passed.
+- Two earlier emulator cold starts hit focus-dispatch ANRs under host load. A later cold launch took 3.3 seconds and completed the picker smoke test. Physical startup verification, native dependency updates, TalkBack, authoritative design comparison and owner-managed signing remain release gates.
+
+## Phase 10 v0.1.0 release preparation
+
+- Reviewed the public feature list against the 19 tool routes and mapped the processing families to the existing synthetic test suite. The README, installation guide, privacy policy, contribution and security reporting instructions, notices, limitations and candidate release notes are ready for review. [v0.1.0 release checklist](releases/v0.1.0-checklist.md)
+- Standardized the unsigned build and owner-managed APK signing path. The optimized build uses R8, resource shrinking and four native ABIs. The initial R8 run flagged optional JPEG 2000 and Java SE LDAP references. The release rules now suppress those exact missing classes. PDFBox guards its optional JPEG 2000 decoder, and PDF operations do not use LDAP certificate stores.
+- Prepared the Android verification workflow. `actionlint`, Bash syntax checks, relative Markdown link checks and `git diff --check` passed. Confirmed that the pinned Actions commits resolve. A hosted run on the eventual release commit remains pending.
+- Verified that GitHub private vulnerability reporting is disabled. Owner authorization and the production signing identity, project license and redistribution approval remain pending. No production signing material was generated.
+- The rebuilt debug, Android test and optimized unsigned release APKs completed with JDK 17 and Android SDK 36. Full release lint reported **0 errors, 23 warnings and 7 hints**. Both host unit test variants were rerun and passed all 11 tests each.
+- The package audit passed for debug and optimized release. It confirmed the camera and signature-scoped receiver permission allowlist, no internet permission, 16 KiB ZIP and 64-bit ELF alignment, the four ABIs and both bundled model hashes. The optimized manifest retains the isolated PDF renderer, private cache share root, backup and transfer exclusions, and all 13 license assets. Local SHA-256 checks passed for the staged unsigned and development-signed debug APKs in `out/releases/v0.1.0/local-verification/`. The release mapping and lint report are staged there too.
+- All 53 Android instrumentation tests passed on the API 36 x86_64 emulator with 4 KiB pages, airplane mode on, Wi-Fi off and mobile data off. The suite navigated all 19 tool routes and the app's session cache held no files after teardown. An earlier attempt during release compilation hit an Android app startup ANR. Hardware-accelerated graphics and the settled emulator let the suite complete. Physical startup and performance sign-off remain open.
+- The optimized APK installed with the existing local Android development certificate and opened on both API 36 x86_64 emulators. The second emulator reported `PAGE_SIZE=16384`. On the 4 KiB emulator, the optimized app imported a synthetic bilingual image via the system picker and saved a searchable PDF. Poppler extracted text in both scripts, and the source stayed byte-identical.
+- On the 16 KiB emulator, 52 of 53 instrumentation checks passed on the first full run, including OpenCV scanning, OCR and navigation to all 19 tools. Google’s keyboard left the image metadata search result outside the visible area during a separate search assertion. The test now scrolls to the result, and the focused rerun passed with an empty private session cache. The offline helper now disables the emulator’s global mobile-data default in addition to its active subscription.
+- The optimized build also imported and corrected a synthetic scan, then saved a one-page PDF through Android’s picker. An advanced PDF smoke test saved an AES-256 copy. Poppler independently confirmed encryption, rejection of an empty password and text fidelity. Both source files were byte-identical after saving.
+- Left the optimized app’s home screen open in the live Android preview with airplane mode on, Wi-Fi and mobile data off. The secondary 16 KiB emulator was stopped after testing.
+- Remaining public release gates are recorded in the [v0.1.0 checklist](releases/v0.1.0-checklist.md). No tag, push, GitHub release or Play upload was made.

@@ -163,12 +163,16 @@ internal fun ScanCamera(
                 ).build())
                 .build()
             var lastFrame = 0L
+            var luma = ByteArray(0)
             liveAnalysis.setAnalyzer(worker) { image ->
                 val now = SystemClock.elapsedRealtime()
                 val corners = try {
                     if (now - lastFrame < 125) return@setAnalyzer
                     lastFrame = now
-                    detectFrame(image)
+                    detectFrame(image) { length ->
+                        if (luma.size != length) luma = ByteArray(length)
+                        luma
+                    }
                 } catch (_: RuntimeException) {
                     null
                 } finally {
@@ -307,7 +311,7 @@ internal fun ScanSwitch(label: Int, checked: Boolean, enabled: Boolean, change: 
     }
 }
 
-private fun detectFrame(image: ImageProxy): ScanCorners? {
+private fun detectFrame(image: ImageProxy, bufferFor: (Int) -> ByteArray): ScanCorners? {
     val crop = image.cropRect
     val step = max(1, (max(crop.width(), crop.height()) + 639) / 640)
     val width = crop.width() / step
@@ -315,7 +319,7 @@ private fun detectFrame(image: ImageProxy): ScanCorners? {
     if (width < 24 || height < 24) return null
     val plane = image.planes[0]
     val buffer = plane.buffer
-    val luma = ByteArray(width * height)
+    val luma = bufferFor(width * height)
     for (y in 0 until height) {
         val row = (crop.top + y * step) * plane.rowStride
         for (x in 0 until width) {

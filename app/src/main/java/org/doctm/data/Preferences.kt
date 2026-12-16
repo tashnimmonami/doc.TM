@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.flow.catch
@@ -21,6 +22,7 @@ data class UserSettings(
     val format: OutputFormat = OutputFormat.JPEG,
     val quality: Int = 85,
     val haptics: Boolean = false,
+    val favorites: Set<String> = emptySet(),
 )
 
 class Preferences(context: Context) {
@@ -29,6 +31,8 @@ class Preferences(context: Context) {
     private val localValues = store.data.catch {
         if (it is IOException) emit(emptyPreferences()) else throw it
     }
+
+    internal val workflows = localValues.map { WorkflowPreset.read(it[WORKFLOWS]) }
 
     val requirements = localValues.map { FormRequirement.read(it[REQUIREMENTS]) }
 
@@ -40,6 +44,7 @@ class Preferences(context: Context) {
             } ?: OutputFormat.JPEG,
             quality = (it[QUALITY] ?: 85).coerceIn(1, 100),
             haptics = it[HAPTICS] ?: false,
+            favorites = it[FAVORITES].orEmpty(),
         )
     }
 
@@ -76,7 +81,32 @@ class Preferences(context: Context) {
         }
     }
 
+    suspend fun toggleFavorite(identifier: String) {
+        store.edit {
+            val previous = it[FAVORITES].orEmpty()
+            it[FAVORITES] = if (identifier in previous) previous - identifier else previous + identifier
+        }
+    }
+
+    internal suspend fun saveWorkflow(value: WorkflowPreset) {
+        value.recipe.validate()
+        store.edit {
+            val remaining = WorkflowPreset.read(it[WORKFLOWS]).filterNot { old -> old.name == value.name }
+            if (remaining.size >= WorkflowPreset.LIMIT) throw ProcessingFailure(Failure.LIMIT)
+            it[WORKFLOWS] = org.json.JSONArray((listOf(value) + remaining).map(WorkflowPreset::encode)).toString()
+        }
+    }
+
+    internal suspend fun deleteWorkflow(name: String) {
+        store.edit {
+            val remaining = WorkflowPreset.read(it[WORKFLOWS]).filterNot { old -> old.name == name }
+            it[WORKFLOWS] = org.json.JSONArray(remaining.map(WorkflowPreset::encode)).toString()
+        }
+    }
+
     private companion object {
+        val FAVORITES = stringSetPreferencesKey("favorite_tools")
+        val WORKFLOWS = stringPreferencesKey("workflows")
         val REQUIREMENTS = stringPreferencesKey("form_requirements")
         val NAME = stringPreferencesKey("display_name")
         val FORMAT = stringPreferencesKey("image_format")
