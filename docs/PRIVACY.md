@@ -7,3 +7,5 @@ The app asks Android’s Storage Access Framework for read access to selected so
 Private cache holds temporary sources and results. Replacing a source, retrying, discarding or leaving the tool releases the associated files. Startup and the Settings action prune inactive sessions. Android can also evict cache files. Saved copies remain at the destination selected by the user.
 
 The app keeps only an optional display name and tool defaults in local preferences. Re-encoding image pixels does not copy imported EXIF or GPS tags. Visible content remains in the resulting image.
+
+Opening the scanner camera requests Android camera permission. The app processes preview frames in memory and keeps captured photos only in its private working session. Importing existing photos through the system picker works with camera permission denied.

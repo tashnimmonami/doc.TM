@@ -71,22 +71,22 @@ class ScanEngine(private val images: ImageEngine = ImageEngine()) {
         rotation.postTranslate(-bounds.left, -bounds.top)
         transform.postConcat(rotation)
 
-        val input = images.render(page.file, page.info, inputSize, Options(OutputFormat.JPEG))
+        val output = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
         try {
-            val output = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
+            val input = images.render(page.file, page.info, inputSize, Options(OutputFormat.JPEG))
             try {
                 Canvas(output).apply {
                     drawColor(Color.WHITE)
                     drawBitmap(input, transform, Paint(Paint.FILTER_BITMAP_FLAG))
                 }
-                ScanVision.enhance(output, page.filter, page.shadows)
-                return output
-            } catch (failure: Throwable) {
-                output.recycle()
-                throw failure
+            } finally {
+                input.recycle()
             }
-        } finally {
-            input.recycle()
+            ScanVision.enhance(output, page.filter, page.shadows)
+            return output
+        } catch (failure: Throwable) {
+            output.recycle()
+            throw failure
         }
     }
 

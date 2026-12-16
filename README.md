@@ -2,7 +2,7 @@
 
 docᵀᴹ is a native Android toolkit for working with documents and images on your device. It requires Android 8.0 (API 26) or later. The project is in development.
 
-The current build resizes, center-crops, rotates, mirrors, converts and compresses static JPG, PNG and WebP images. It can remove imported EXIF and GPS metadata by re-encoding an image, and assemble ordered image pages into a PDF. Tool screens offer a preview and explicit save or share controls.
+The current build resizes, center-crops, rotates, mirrors, converts and compresses static JPG, PNG and WebP images. It can remove imported EXIF and GPS metadata by re-encoding an image, and assemble ordered image pages into a PDF. The scanner captures pages with CameraX or imports document photos, then corrects perspective, enhances pages and exports JPG, PNG or PDF. Tool screens offer previews and explicit save or share controls.
 
 The app uses Android’s file picker and requests no internet or storage permissions. See [Privacy](docs/PRIVACY.md) for how document providers and sharing work.
 

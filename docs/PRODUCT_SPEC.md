@@ -8,4 +8,6 @@ Current inputs are static JPG, PNG and WebP. Image exports are JPG, PNG and WebP
 
 Existing PDFs can be viewed, combined, split, and exported as pages or images. The page organizer supports extraction, deletion, duplication, rotation and drag-to-reorder. Page edits preserve drawing streams and create a new PDF. Encrypted input is outside Phase 3.
 
-Planned capabilities include CameraX scanning and document correction, advanced PDF editing, Form Ready, English and Hindi offline OCR, and supported batch and chained workflows. Advanced conversion and redaction require validated fidelity and safety before implementation. See the [roadmap](ROADMAP.md).
+The scanner supports CameraX preview, manual capture and optional automatic capture when document edges remain steady. Users can import local photos, edit corners, rotate and enhance pages, reorder a multi-page scan and preview before exporting JPG, PNG or PDF. Multi-page image exports can be saved individually or together as a ZIP. The camera is optional for imported photos.
+
+Planned capabilities include advanced PDF editing, Form Ready, English and Hindi offline OCR, and supported batch and chained workflows. Advanced conversion and redaction require validated fidelity and safety before implementation. See the [roadmap](ROADMAP.md).

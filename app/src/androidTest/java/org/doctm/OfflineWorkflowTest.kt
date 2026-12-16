@@ -39,6 +39,7 @@ class OfflineWorkflowTest {
     @Test fun installedAppLacksInternetPermissionAndBackup() {
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         assertFalse(info.requestedPermissions.orEmpty().contains(Manifest.permission.INTERNET))
+        assertFalse(info.requestedPermissions.orEmpty().contains(Manifest.permission.ACCESS_NETWORK_STATE))
         val backup = android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP
         assertEquals(0, requireNotNull(info.applicationInfo).flags and backup)
     }

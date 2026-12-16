@@ -82,6 +82,7 @@ internal fun ScanCamera(
     var retry by remember { mutableStateOf(0) }
     val currentBusy by rememberUpdatedState(busy)
     val currentAuto by rememberUpdatedState(auto)
+    val onAutoChange by rememberUpdatedState(changeAuto)
     val currentFlash by rememberUpdatedState(flash)
     val view = remember(context) {
         PreviewView(context).apply {
@@ -98,9 +99,13 @@ internal fun ScanCamera(
             capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), main,
                 object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) = model.finishCapture(file, true)
-                    override fun onError(exception: ImageCaptureException) = model.finishCapture(file, false)
+                    override fun onError(exception: ImageCaptureException) {
+                        onAutoChange(false)
+                        model.finishCapture(file, false)
+                    }
                 })
         } catch (_: RuntimeException) {
+            onAutoChange(false)
             model.finishCapture(file, false)
         }
     }
@@ -293,7 +298,7 @@ internal fun ScanCamera(
 @Composable
 internal fun ScanSwitch(label: Int, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled, Role.Switch, change),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

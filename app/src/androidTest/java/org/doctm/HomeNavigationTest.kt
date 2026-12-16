@@ -22,6 +22,13 @@ class HomeNavigationTest {
         compose.onNodeWithText("Scan. Resize. Convert.").assertIsDisplayed()
     }
 
+    @Test fun opensScannerWithGalleryFallback() {
+        compose.onNodeWithText("Scan").performClick()
+        compose.onNodeWithText("Scan document").performClick()
+        compose.onNodeWithText("Open camera").assertIsDisplayed()
+        compose.onNodeWithText("Import from gallery").assertIsDisplayed()
+    }
+
     @Test fun searchesAvailableTools() {
         compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("Search tools").performTextInput("metadata")

@@ -33,12 +33,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -169,56 +171,58 @@ fun ScanScreen(model: ScanViewModel, back: () -> Unit) {
     val activePage = state.selected?.let { state.pages[it] }
     val export = state.export
     key(export != null, activePage?.file, state.camera) {
-        ToolPage(R.string.scan_document, ::navigateBack, DocColors.Pink) {
-            state.message?.let {
-                Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            if (state.busy) {
-                val progress = state.progress
-                if (progress == null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(stringResource(if (state.completingSave) R.string.scan_saving else R.string.scan_working))
-                } else {
-                    LinearProgressIndicator({ progress.first.toFloat() / progress.second }, Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.scan_progress, progress.first, progress.second))
+        CompositionLocalProvider(LocalContentColor provides DocColors.Text) {
+            ToolPage(R.string.scan_document, ::navigateBack, DocColors.Pink) {
+                state.message?.let {
+                    Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                if (!state.completingSave) ScanAction(R.string.cancel, model::cancel)
-            }
-            when {
-                export != null -> key(export) {
-                    ScanResult(export, state.pages.size, state.busy, ::save, ::share)
-                    ScanAction(R.string.scan_edit_pages, model::backToPages, enabled = !state.busy)
-                    ScanAction(R.string.discard, { confirmDiscard = true }, enabled = !state.busy)
-                }
-                activePage != null -> key(activePage.file) {
-                    Text(stringResource(R.string.scan_page, requireNotNull(state.selected) + 1),
-                        style = MaterialTheme.typography.titleMedium)
-                    ScanEditor(activePage, model)
-                }
-                else -> {
-                    val canAdd = !state.busy && state.pages.size < MAX_PAGES
-                    if (state.camera && granted) {
-                        ScanCamera(model, state.busy, auto, { auto = it }, flash, { flash = it })
+                if (state.busy) {
+                    val progress = state.progress
+                    if (progress == null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(stringResource(if (state.completingSave) R.string.scan_saving else R.string.scan_working))
                     } else {
-                        Button(onClick = ::startCamera, enabled = canAdd,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.scan_open_camera))
+                        LinearProgressIndicator({ progress.first.toFloat() / progress.second }, Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.scan_progress, progress.first, progress.second))
+                    }
+                    if (!state.completingSave) ScanAction(R.string.cancel, model::cancel)
+                }
+                when {
+                    export != null -> key(export) {
+                        ScanResult(export, state.pages.size, state.busy, ::save, ::share)
+                        ScanAction(R.string.scan_edit_pages, model::backToPages, enabled = !state.busy)
+                        ScanAction(R.string.discard, { confirmDiscard = true }, enabled = !state.busy)
+                    }
+                    activePage != null -> key(activePage.file) {
+                        Text(stringResource(R.string.scan_page, requireNotNull(state.selected) + 1),
+                            style = MaterialTheme.typography.titleMedium)
+                        ScanEditor(activePage, model)
+                    }
+                    else -> {
+                        val canAdd = !state.busy && state.pages.size < MAX_PAGES
+                        if (state.camera && granted) {
+                            ScanCamera(model, state.busy, auto, { auto = it }, flash, { flash = it })
+                        } else {
+                            Button(onClick = ::startCamera, enabled = canAdd,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.scan_open_camera))
+                            }
                         }
-                    }
-                    ScanAction(R.string.scan_import, {
-                        picker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
-                    }, canAdd)
-                    if (!granted && (denied || state.camera)) {
-                        Text(stringResource(R.string.scan_permission_denied), color = DocColors.Muted)
-                        ScanAction(R.string.scan_app_settings, {
-                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null)))
-                        }, !state.busy)
-                    }
-                    if (state.pages.size >= MAX_PAGES) Text(stringResource(R.string.scan_page_limit))
-                    if (state.pages.isNotEmpty()) {
-                        if (state.camera) ScanAction(R.string.scan_edit_pages, { model.camera(false) }, !state.busy)
-                        else ScanPages(state, model) { confirmDiscard = true }
+                        ScanAction(R.string.scan_import, {
+                            picker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+                        }, canAdd)
+                        if (!granted && (denied || state.camera)) {
+                            Text(stringResource(R.string.scan_permission_denied), color = DocColors.Muted)
+                            ScanAction(R.string.scan_app_settings, {
+                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)))
+                            }, !state.busy)
+                        }
+                        if (state.pages.size >= MAX_PAGES) Text(stringResource(R.string.scan_page_limit))
+                        if (state.pages.isNotEmpty()) {
+                            if (state.camera) ScanAction(R.string.scan_edit_pages, { model.camera(false) }, !state.busy)
+                            else ScanPages(state, model) { confirmDiscard = true }
+                        }
                     }
                 }
             }
@@ -380,13 +384,15 @@ private fun CornerEditor(bitmap: Bitmap, corners: ScanCorners, move: (Int, ScanP
     val currentCorners by rememberUpdatedState(corners)
     val moveCorner by rememberUpdatedState(move)
     val image = remember(bitmap) { bitmap.asImageBitmap() }
-    Box(Modifier.fillMaxWidth().height(300.dp).background(DocColors.Surface).padding(16.dp)) {
-        Image(image, stringResource(R.string.source_preview), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    val handleRadius = 24.dp
+    Box(Modifier.fillMaxWidth().height(300.dp).background(DocColors.Surface)) {
+        Image(image, stringResource(R.string.source_preview), Modifier.fillMaxSize().padding(handleRadius),
+            contentScale = ContentScale.Fit)
         Canvas(Modifier.fillMaxSize().pointerInput(bitmap) {
             var picked: Int? = null
             var location = Offset.Zero
-            val radius = 24.dp.toPx()
-            val scale = minOf(size.width.toFloat() / bitmap.width, size.height.toFloat() / bitmap.height)
+            val radius = handleRadius.toPx()
+            val scale = minOf((size.width - 2 * radius) / bitmap.width, (size.height - 2 * radius) / bitmap.height)
             if (scale <= 0f) return@pointerInput
             val width = bitmap.width * scale
             val height = bitmap.height * scale
@@ -408,7 +414,9 @@ private fun CornerEditor(bitmap: Bitmap, corners: ScanCorners, move: (Int, ScanP
                 }
             }
         }) {
-            val scale = minOf(size.width / bitmap.width, size.height / bitmap.height)
+            val inset = handleRadius.toPx()
+            val scale = minOf((size.width - 2 * inset) / bitmap.width, (size.height - 2 * inset) / bitmap.height)
+            if (scale <= 0f) return@Canvas
             val width = bitmap.width * scale
             val height = bitmap.height * scale
             drawBoundary(corners, Offset((size.width - width) / 2, (size.height - height) / 2), width, height, handles = true)

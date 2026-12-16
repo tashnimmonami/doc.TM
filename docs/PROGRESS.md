@@ -2,7 +2,7 @@
 
 Phase 1 adds the native project, original dark home design, adaptive icon, tool navigation and search, settings and private file sessions. The build also includes image resize, crop presets, rotation, mirroring, JPG/PNG/WebP conversion, image compression, metadata removal and multi-image PDF creation.
 
-Camera scanning, existing PDF editing, Form Ready and OCR are pending. The visual references were missing from the text attachment. The project license remains pending owner approval. See [Roadmap](ROADMAP.md).
+Camera scanning and existing PDF editing were pending at this milestone. Form Ready and OCR remain pending. The visual references were missing from the text attachment. The project license remains pending owner approval. See [Roadmap](ROADMAP.md).
 
 ## Validation on 15 December 2026
 
@@ -43,3 +43,19 @@ Camera scanning, existing PDF editing, Form Ready and OCR are pending. The visua
 - Synthetic PDF tests covered malformed and encrypted inputs, including empty-user-password encryption, mixed page sizes, a 180-page input, the page-count limit, selectable text after structural editing, page rotation and deletion, image exports through the isolated renderer, split ZIP saving and unchanged input bytes. API 26 compatibility follows the selected APIs and dependency requirements and was not exercised on hardware or an emulator.
 - APK signature verification passed. The packaged permission dump contained no internet or network-state permission.
 - In a system-picker smoke test, a four-page synthetic PDF with mixed page sizes was opened, its second page was dragged above the first, and the new PDF was saved through Android. The exported page order and dimensions matched the editor, and the original stayed byte-identical.
+
+## Phase 4 offline document scanner
+
+- Added CameraX live preview, edge overlay, manual capture, optional automatic capture and flash modes on cameras with a flash unit. The analyzer samples the shared viewport. The editor checks the saved photo again after EXIF orientation is applied. A missed boundary starts with the full image, and the editor offers draggable handles and corner-position sliders.
+- The scanner accepts one or more local JPG, PNG or WebP photos through Android's document picker. Captured and imported pages use the same editing flow. Users can correct perspective, rotate, select color, grayscale, black and white or enhanced contrast, reduce shadows, reorder pages and preview them before export.
+- JPG and PNG exports can be saved individually or as an ordered ZIP. PDF export embeds each corrected page as a JPEG and preserves its proportions. Save uses Android's create-document picker. Captures, staged imports and intermediate files are kept in private cache. Cancellation clears incomplete working outputs. Camera permission is requested when opening the camera, and gallery import remains available after denial or camera failure.
+- A session holds up to 30 pages, with 48 MiB per source, 160 MiB across sources and a 64-megapixel input limit. Exports have a 2400-pixel longest edge and a 192 MiB aggregate image-output limit. Encoding processes one page at a time. ZIP packaging and PDF scratch storage can require additional private cache space.
+- Selected CameraX 1.5.3 and the official OpenCV 4.12.0 Android AAR. The resolved OpenCV AAR matched Maven Central's published SHA-256 `f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0`. OpenCV loads locally and the scanner uses its pixel-processing APIs. The APK packages native libraries for arm64-v8a, armeabi-v7a, x86 and x86_64. The Apache 2.0 license and Android native dependency notices are included. [OpenCV Android distribution](https://opencv.org/opencv4android-usage-models/) · [OpenCV artifact](https://central.sonatype.com/artifact/org.opencv/opencv/4.12.0) · [Third-party notices](../THIRD_PARTY_NOTICES.md)
+
+### Phase 4 validation on 16 December 2026
+
+- The debug and Android test APKs built with JDK 17 and Android SDK 36. Eight host unit tests and 24 Android instrumentation tests passed. The Android suite ran on an API 36 x86_64 emulator in airplane mode with Wi-Fi and mobile data disabled.
+- Synthetic cases exercised quadrilateral detection in upright and rotated frames, manual corner correction, perspective and 90° rotation, grayscale and adaptive black and white, contrast and shadow reduction, ordered JPG/PNG and PDF exports, source preservation, cancellation cleanup, a 14.4-megapixel input, and the 30-page limit. The installed-permissions test checked both internet and network-state permission.
+- The debug APK passed signature and 16 KiB ZIP alignment verification. Its permission dump listed camera and the app's signature-scoped dynamic receiver permission. The merged release manifest also excluded internet and network-state permissions.
+- The emulator showed the permission-denial message and kept gallery import available. After granting permission, the live preview streamed, the flash control cycled through all three modes, and a manual capture opened in the corner editor. Automatic-capture timing and edge stability were covered by host tests.
+- No physical handset was attached. Physical preview and capture latency, live automatic shutter behavior, edge tracking under glare and motion, flash illumination, focus and exposure, device-specific orientation behavior, and camera interruption and recovery remain unverified. API 26 and low-memory hardware also remain unverified.
