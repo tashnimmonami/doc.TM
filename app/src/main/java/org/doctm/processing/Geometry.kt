@@ -40,6 +40,8 @@ data class Options(
     val flip: Boolean = false,
     val flipVertical: Boolean = false,
     val cropInsets: CropInsets = CropInsets(),
+    val minimumBytes: Long? = null,
+    val aspect: Pixels? = null,
 )
 
 enum class CropRatio(val width: Int, val height: Int) {
@@ -53,7 +55,7 @@ data class CropBounds(val left: Int, val top: Int, val right: Int, val bottom: I
 }
 
 enum class Failure {
-    LIMIT, UNSUPPORTED, READ, WRITE, DIMENSIONS, TARGET, DESTINATION, PROCESS,
+    LIMIT, UNSUPPORTED, READ, WRITE, DIMENSIONS, TARGET, DESTINATION, PROCESS, SIZE_RANGE, ASPECT, STORAGE, SIGNED_PDF,
 }
 
 class ProcessingFailure(val reason: Failure) : Exception()
@@ -90,6 +92,23 @@ fun cropBounds(source: Pixels, ratio: CropRatio, insets: CropInsets = CropInsets
     val width = scale * ratio.width
     val height = scale * ratio.height
     if (width == 0 || height == 0) throw ProcessingFailure(Failure.DIMENSIONS)
+    return centeredBounds(source, width, height)
+}
+
+internal fun cropBounds(source: Pixels, options: Options): CropBounds {
+    val trimmed = cropBounds(source, options.crop, options.cropInsets)
+    val aspect = options.aspect ?: return trimmed
+    if (aspect.width !in 1..MAX_SIDE || aspect.height !in 1..MAX_SIDE) throw ProcessingFailure(Failure.ASPECT)
+    val pixels = trimmed.pixels
+    val width = minOf(pixels.width, (pixels.height.toLong() * aspect.width / aspect.height).toInt())
+    val height = minOf(pixels.height, (pixels.width.toLong() * aspect.height / aspect.width).toInt())
+    if (width < 1 || height < 1) throw ProcessingFailure(Failure.ASPECT)
+    val centered = centeredBounds(pixels, width, height)
+    return CropBounds(trimmed.left + centered.left, trimmed.top + centered.top,
+        trimmed.left + centered.right, trimmed.top + centered.bottom)
+}
+
+private fun centeredBounds(source: Pixels, width: Int, height: Int): CropBounds {
     val left = (source.width - width) / 2
     val top = (source.height - height) / 2
     return CropBounds(left, top, left + width, top + height)
@@ -99,17 +118,20 @@ fun cropDimensions(source: Pixels, ratio: CropRatio): Pixels = cropBounds(source
 
 fun outputDimensions(oriented: Pixels, options: Options): Pixels {
     val rotated = rotatedDimensions(oriented, options.rotation)
-    val source = cropBounds(rotated, options.crop, options.cropInsets).pixels
+    val source = cropBounds(rotated, options).pixels
+    val aspect = options.aspect
     fun scaled(size: Int, factor: Double): Int = (size * factor).roundToInt().coerceAtLeast(1)
     val result = when (options.resize) {
         ResizeMode.EXACT -> Pixels(options.width ?: 0, options.height ?: 0)
         ResizeMode.WIDTH -> {
             val width = options.width ?: 0
-            Pixels(width, scaled(source.height, width.toDouble() / source.width))
+            Pixels(width, if (aspect == null) scaled(source.height, width.toDouble() / source.width)
+                else exactSide(width, aspect.height, aspect.width))
         }
         ResizeMode.HEIGHT -> {
             val height = options.height ?: 0
-            Pixels(scaled(source.width, height.toDouble() / source.height), height)
+            Pixels(if (aspect == null) scaled(source.width, height.toDouble() / source.height)
+                else exactSide(height, aspect.width, aspect.height), height)
         }
         ResizeMode.PERCENT -> {
             val percent = options.percentage ?: 0
@@ -117,13 +139,31 @@ fun outputDimensions(oriented: Pixels, options: Options): Pixels {
             val factor = percent / 100.0
             Pixels(scaled(source.width, factor), scaled(source.height, factor))
         }
-        null -> source
+        null -> if (aspect == null) source else {
+            val divisor = gcd(aspect.width, aspect.height)
+            val unit = Pixels(aspect.width / divisor, aspect.height / divisor)
+            val scale = minOf(source.width / unit.width, source.height / unit.height)
+            if (scale == 0) throw ProcessingFailure(Failure.ASPECT)
+            Pixels(unit.width * scale, unit.height * scale)
+        }
     }
     if (result.width !in 1..MAX_SIDE || result.height !in 1..MAX_SIDE || result.area > MAX_OUTPUT_PIXELS) {
         throw ProcessingFailure(Failure.DIMENSIONS)
     }
+    if (aspect != null && result.width.toLong() * aspect.height != result.height.toLong() * aspect.width) {
+        throw ProcessingFailure(Failure.ASPECT)
+    }
     return result
 }
+
+private fun exactSide(side: Int, numerator: Int, denominator: Int): Int {
+    val value = side.toLong() * numerator
+    if (value % denominator != 0L || value / denominator !in 1..MAX_SIDE.toLong()) throw ProcessingFailure(Failure.ASPECT)
+    return (value / denominator).toInt()
+}
+
+private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
 
 fun inputSignature(header: ByteArray): OutputFormat? {
     fun matches(offset: Int, vararg expected: Int): Boolean =

@@ -147,6 +147,8 @@ class ToolViewModel(application: Application) : AndroidViewModel(application) {
                     if (tool == Tool.PDF) {
                         progress(0)
                         Outputs(listOf(pdf.fromImages(current.sources, output, options, ::progress)))
+                    } else if (tool == Tool.FORM_READY) {
+                        Outputs(listOf(images.export(current.sources.single(), output, options, allowPdf = true)))
                     } else {
                         if (current.sources.size > 1) progress(0)
                         imageBatch.process(current.sources, output, options) { done ->

@@ -76,21 +76,27 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import org.doctm.R
+import org.doctm.data.FormRequirement
 import org.doctm.data.PickImage
 import org.doctm.data.PickImages
 import org.doctm.data.SaveDocument
 import org.doctm.processing.OutputFormat
 import org.doctm.processing.PDF_MAX_EXPORTS
 import org.doctm.processing.PDF_MAX_FILES
+import org.doctm.processing.PDF_MAX_FILE_BYTES
 import org.doctm.processing.PDF_MAX_PAGES
 import org.doctm.processing.PdfPageSource
 import org.doctm.processing.PdfProblem
+import org.doctm.processing.PdfCompressionMethod
+import org.doctm.processing.ProcessingFailure
+import org.doctm.processing.SizeTarget
 
 @Composable
 fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val edit = tool == Tool.PDF_EDIT
     val convert = tool == Tool.PDF_IMAGES
+    val compress = tool == Tool.PDF_COMPRESS
     val busy = state.job != null
     val accent = tool.category.accent
     val context = LocalContext.current
@@ -107,6 +113,23 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
     var side by rememberSaveable { mutableStateOf(1600) }
     var activeResult by rememberSaveable { mutableStateOf<String?>(null) }
     var openPreview by rememberSaveable { mutableStateOf(false) }
+    var before by rememberSaveable { mutableStateOf(false) }
+    var minimum by rememberSaveable { mutableStateOf("") }
+    var maximum by rememberSaveable { mutableStateOf("") }
+    var sizeUnit by rememberSaveable { mutableStateOf(SizeUnit.KB) }
+    var allowLossy by rememberSaveable { mutableStateOf(false) }
+    var notice by rememberSaveable { mutableStateOf<Int?>(null) }
+    fun requirement() = FormRequirement("", OutputFormat.PDF,
+        parseSizeTarget(minimum, maximum, sizeUnit.multiplier).also { it.validate(PDF_MAX_FILE_BYTES) },
+        allowLossy = allowLossy, existingPdf = true)
+    fun applyRequirement(value: FormRequirement) {
+        minimum = value.size.minimum?.toString().orEmpty()
+        maximum = value.size.maximum?.toString().orEmpty()
+        sizeUnit = SizeUnit.BYTE
+        allowLossy = value.allowLossy
+        message = null
+        notice = null
+    }
 
     val pickOne = rememberLauncherForActivityResult(PickImage()) { uri ->
         if (uri != null) model.add(listOf(uri), replace = true)
@@ -202,6 +225,35 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
                                 OutlinedButton({ model.focus(state.pages[activeIndex + 1].id) },
                                     enabled = activeIndex < state.pages.lastIndex) { Text(stringResource(R.string.next)) }
                             }
+                            if (compress && !busy) {
+                                ActionRow {
+                                    OutlinedButton({
+                                        applyRequirement(FormRequirement("", OutputFormat.PDF, SizeTarget(maximum = 500_000)))
+                                    }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.form_pdf_500)) }
+                                    OutlinedButton({
+                                        applyRequirement(FormRequirement("", OutputFormat.PDF, SizeTarget(maximum = 2_000_000)))
+                                    }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.form_pdf_2mb)) }
+                                }
+                                SizeFields(minimum, { minimum = it }, maximum, { maximum = it }, sizeUnit) { sizeUnit = it }
+                                Text(stringResource(R.string.pdf_lossless_help), color = DocColors.Muted)
+                                FilterChip(allowLossy, { allowLossy = !allowLossy },
+                                    { Text(stringResource(R.string.pdf_allow_lossy)) }, modifier = Modifier.heightIn(min = 48.dp))
+                                if (allowLossy) Text(stringResource(R.string.pdf_lossy_help), color = DocColors.Muted)
+                                SavedRequirements(pdf = true, current = ::requirement, apply = ::applyRequirement, report = {
+                                    if (it == R.string.requirement_saved) notice = it else message = it
+                                })
+                                Button({
+                                    before = false
+                                    message = null
+                                    notice = null
+                                    try {
+                                        val request = requirement()
+                                        model.compress(request.size, request.allowLossy)
+                                    } catch (problem: ProcessingFailure) {
+                                        message = failureLabel(problem.reason)
+                                    }
+                                }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pdf_compress)) }
+                            }
                             if (edit) {
                                 ActionRow {
                                     TextButton({ model.move(active.id, activeIndex - 1) },
@@ -254,12 +306,40 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
                     } else {
                         Text(stringResource(R.string.result), style = MaterialTheme.typography.titleLarge)
                         val shown = state.results.firstOrNull { it.file.name == activeResult } ?: state.results.first()
-                        val bitmap by produceState<Bitmap?>(null, shown) {
+                        val comparisonPage = if (compress && active != null) {
+                            if (before) active.source else PdfPageSource(shown.file, activeIndex)
+                        } else null
+                        val bitmap by produceState<Bitmap?>(null, shown, comparisonPage) {
                             value = null
-                            value = if (shown.pages != null) model.preview(PdfPageSource(shown.file, 0))
-                                else model.imagePreview(shown.file)
+                            value = when {
+                                comparisonPage != null -> model.preview(comparisonPage)
+                                shown.pages != null -> model.preview(PdfPageSource(shown.file, 0))
+                                else -> model.imagePreview(shown.file)
+                            }
                         }
-                        PdfPreview(bitmap, R.string.result_preview)
+                        PdfPreview(bitmap, if (compress && before) R.string.source_preview else R.string.result_preview)
+                        if (compress && active != null) {
+                            TechnicalText(stringResource(R.string.page_position, activeIndex + 1, state.pages.size))
+                            TechnicalText(stringResource(R.string.pdf_precise_points, active.info.displayWidth * active.info.userUnit,
+                                active.info.displayHeight * active.info.userUnit))
+                            ActionRow {
+                                OutlinedButton({ before = !before }, Modifier.heightIn(min = 48.dp)) {
+                                    Text(stringResource(if (before) R.string.show_after else R.string.show_before))
+                                }
+                                OutlinedButton({ model.focus(state.pages[activeIndex - 1].id) },
+                                    Modifier.heightIn(min = 48.dp), enabled = activeIndex > 0) { Text(stringResource(R.string.previous)) }
+                                OutlinedButton({ model.focus(state.pages[activeIndex + 1].id) },
+                                    Modifier.heightIn(min = 48.dp), enabled = activeIndex < state.pages.lastIndex) { Text(stringResource(R.string.next)) }
+                            }
+                            SizeComparison(state.bytes, shown.bytes)
+                            shown.compression?.let { method ->
+                                Text(stringResource(when (method) {
+                                    PdfCompressionMethod.ORIGINAL -> R.string.pdf_original_result
+                                    PdfCompressionMethod.LOSSLESS -> R.string.pdf_lossless_result
+                                    PdfCompressionMethod.LOSSY -> R.string.pdf_lossy_result
+                                }), color = DocColors.Muted)
+                            }
+                        }
                         OutlinedButton({ openPreview = true }, enabled = bitmap != null) {
                             Text(stringResource(R.string.pdf_enlarge))
                         }
@@ -288,7 +368,8 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
                             LinearProgressIndicator(progress = { progress.done.toFloat() / progress.total },
                                 modifier = Modifier.fillMaxWidth(), color = accent)
                             TechnicalText(stringResource(
-                                if (state.job == Operation.IMPORT) R.string.files_loaded else R.string.pages_processed,
+                                if (state.job == Operation.IMPORT) R.string.files_loaded
+                                else if (compress) R.string.pdf_compression_progress else R.string.pages_processed,
                                 progress.done, progress.total,
                             ))
                         }
@@ -296,6 +377,7 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
                     }
                     if (state.saved) Text(stringResource(R.string.saved), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     if (state.cancelled) Text(stringResource(R.string.operation_cancelled))
+                    notice?.let { Text(stringResource(it), color = DocColors.Text) }
                     val error = message ?: state.error?.let(::pdfError) ?: state.fileError?.let(::failureLabel)
                     error?.let {
                         Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -360,7 +442,11 @@ fun PdfScreen(tool: Tool, model: PdfViewModel, back: () -> Unit) {
 
     if (openPreview) {
         val shown = state.results.firstOrNull { it.file.name == activeResult } ?: state.results.firstOrNull()
-        val page = if (shown?.pages != null) PdfPageSource(shown.file, 0) else active?.source
+        val page = when {
+            compress && shown != null && before -> active?.source
+            shown?.pages != null -> PdfPageSource(shown.file, if (compress) activeIndex.coerceAtLeast(0) else 0)
+            else -> active?.source
+        }
         val bitmap by produceState<Bitmap?>(null, page, shown) {
             value = if (shown != null && shown.pages == null) model.imagePreview(shown.file)
                 else page?.let { model.preview(it, 2000) }

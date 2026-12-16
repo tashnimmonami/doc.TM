@@ -10,4 +10,10 @@ Existing PDFs can be viewed, combined, split, and exported as pages or images. T
 
 The scanner supports CameraX preview, manual capture and optional automatic capture when document edges remain steady. Users can import local photos, edit corners, rotate and enhance pages, reorder a multi-page scan and preview before exporting JPG, PNG or PDF. Multi-page image exports can be saved individually or together as a ZIP. The camera is optional for imported photos.
 
-Planned capabilities include advanced PDF editing, Form Ready, English and Hindi offline OCR, and supported batch and chained workflows. Advanced conversion and redaction require validated fidelity and safety before implementation. See the [roadmap](ROADMAP.md).
+Image compression and Form Ready accept inclusive minimum and maximum file sizes, exact pixel dimensions and custom aspect ratios. Form Ready includes starting settings for photos, signatures and documents. It can export a document photo as a one-page PDF or prepare an existing PDF. Users can save named requirements locally and see before-and-after previews, measured bytes, dimensions and the percentage change.
+
+PDF compression starts with lossless optimization that preserves page content and selectable text. Users may allow lossy page rasterization when the size limits require it. Each export must pass the requested checks before the app offers Save or Share. If the available settings cannot meet the requested bounds, the app reports the conflict.
+
+The OCR workspace recognizes printed English and Hindi from images and scanned PDFs with bundled models. Users can edit recognized text, copy it, or save a UTF-8 TXT file. Searchable PDFs add invisible OCR text while preserving existing PDF page drawings and geometry. Recognition accuracy and output behavior are documented in [Offline OCR](OCR.md).
+
+Planned capabilities include advanced PDF editing and supported batch and chained workflows. Advanced conversion and redaction require validated fidelity and safety before implementation. See the [roadmap](ROADMAP.md).

@@ -25,6 +25,9 @@ enum class Tool(
     PDF_VIEW(Category.MORE, R.string.pdf_view, R.string.pdf_view_desc),
     PDF_EDIT(Category.MERGE, R.string.pdf_edit, R.string.pdf_edit_desc),
     PDF_IMAGES(Category.CONVERT, R.string.pdf_images, R.string.pdf_images_desc),
+    PDF_COMPRESS(Category.COMPRESS, R.string.pdf_compress, R.string.pdf_compress_desc),
+    OCR(Category.MORE, R.string.ocr_title, R.string.ocr_description),
+    FORM_READY(Category.MORE, R.string.form_ready, R.string.form_ready_desc),
     COMPRESS(Category.COMPRESS, R.string.compress_image, R.string.compress_image_desc),
     CLEAN(Category.MORE, R.string.clean_image, R.string.clean_image_desc),
 }

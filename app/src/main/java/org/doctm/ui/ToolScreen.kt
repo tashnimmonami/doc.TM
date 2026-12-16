@@ -62,6 +62,7 @@ import java.io.File
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
 import org.doctm.R
+import org.doctm.data.FormRequirement
 import org.doctm.data.PickImage
 import org.doctm.data.PickImages
 import org.doctm.data.SaveDocument
@@ -72,6 +73,9 @@ import org.doctm.processing.Failure
 import org.doctm.processing.Options
 import org.doctm.processing.OutputFormat
 import org.doctm.processing.PaperSize
+import org.doctm.processing.MAX_SIDE
+import org.doctm.processing.ProcessingFailure
+import org.doctm.processing.SizeTarget
 import org.doctm.processing.Pixels
 import org.doctm.processing.ResizeMode
 import org.doctm.processing.SourceImage
@@ -81,13 +85,18 @@ private enum class Confirm { DISCARD, EXIT, REMOVE }
 private val inputTypes = arrayOf("image/jpeg", "image/png", "image/webp")
 
 @Composable
-fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: () -> Unit) {
+fun ToolScreen(
+    tool: Tool, settings: UserSettings, model: ToolViewModel, back: () -> Unit,
+    openPdfCompression: () -> Unit,
+) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val accent = tool.category.accent
     val source = state.sources.getOrNull(state.previewIndex)
     val outputs = state.outputs
     val result = outputs?.items?.getOrNull(if (tool == Tool.PDF) 0 else state.previewIndex)
+    val form = tool == Tool.FORM_READY
+    val targeted = form || tool == Tool.COMPRESS
     val supportsBatch = tool == Tool.RESIZE || tool == Tool.COMPRESS
     val isBatch = supportsBatch && state.sources.size > 1
     val busy = state.operation != null
@@ -122,7 +131,40 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
     var cropBottom by rememberSaveable { mutableIntStateOf(0) }
     var quality by rememberSaveable { mutableIntStateOf(settings.quality) }
     var target by rememberSaveable { mutableStateOf("") }
-    var targetMb by rememberSaveable { mutableStateOf(false) }
+    var minimum by rememberSaveable { mutableStateOf("") }
+    var sizeUnit by rememberSaveable { mutableStateOf(SizeUnit.KB) }
+    var ratioWidth by rememberSaveable { mutableStateOf("") }
+    var ratioHeight by rememberSaveable { mutableStateOf("") }
+    var notice by rememberSaveable { mutableStateOf<Int?>(null) }
+    fun requirement(): FormRequirement {
+        fun dimension(value: String, error: Failure): Int? {
+            if (value.isBlank()) return null
+            return value.toIntOrNull()?.takeIf { it in 1..MAX_SIDE } ?: throw ProcessingFailure(error)
+        }
+        val bounds = parseSizeTarget(minimum, target, sizeUnit.multiplier).also { it.validate() }
+        val w = dimension(width, Failure.DIMENSIONS)
+        val h = dimension(height, Failure.DIMENSIONS)
+        val ratioW = dimension(ratioWidth, Failure.ASPECT)
+        val ratioH = dimension(ratioHeight, Failure.ASPECT)
+        if ((ratioW == null) != (ratioH == null)) throw ProcessingFailure(Failure.ASPECT)
+        return FormRequirement("", format, bounds, w, h,
+            if (ratioW != null && ratioH != null) Pixels(ratioW, ratioH) else null, quality, rotation = rotation)
+    }
+    fun applyRequirement(value: FormRequirement) {
+        format = value.format
+        width = value.width?.toString().orEmpty()
+        height = value.height?.toString().orEmpty()
+        ratioWidth = value.aspect?.width?.toString().orEmpty()
+        ratioHeight = value.aspect?.height?.toString().orEmpty()
+        minimum = value.size.minimum?.toString().orEmpty()
+        target = value.size.maximum?.toString().orEmpty()
+        sizeUnit = SizeUnit.BYTE
+        quality = value.quality
+        rotation = value.rotation
+        crop = CropRatio.ORIGINAL
+        notice = null
+        localMessage = null
+    }
     var paper by rememberSaveable { mutableStateOf(PaperSize.A4) }
     var margin by rememberSaveable { mutableIntStateOf(24) }
     var compare by rememberSaveable { mutableStateOf(false) }
@@ -136,7 +178,7 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
         height = height.toIntOrNull() ?: source?.info?.pixels?.height?.takeIf { !isBatch && height.isBlank() },
         percentage = percent.toIntOrNull(),
         rotation = rotation,
-        targetBytes = target.toLongOrNull()?.times(if (targetMb) 1_000_000L else 1_000L),
+
         paper = paper,
         margin = margin,
         crop = crop,
@@ -144,12 +186,12 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
         flipVertical = flipVertical,
         cropInsets = cropInsets,
     )
-    val editOptions = remember(format, rotation, crop, cropInsets, flip, flipVertical) {
-        Options(format, rotation = rotation, crop = crop, cropInsets = cropInsets, flip = flip, flipVertical = flipVertical)
-    }
+    val formOptions = if (targeted) runCatching { requirement().options(options) }.getOrNull() else null
+    val editOptions = if (form) formOptions?.copy(resize = null, width = null, height = null, minimumBytes = null, targetBytes = null)
+        else Options(format, rotation = rotation, crop = crop, cropInsets = cropInsets, flip = flip, flipVertical = flipVertical)
     val edited by produceState<Bitmap?>(null, source, editOptions, busy, outputs) {
         value = null
-        if (tool == Tool.EDIT && source != null && !busy && outputs == null) {
+        if ((tool == Tool.EDIT || form) && source != null && editOptions != null && !busy && outputs == null) {
             delay(85)
             value = model.editPreview(source, editOptions)
         }
@@ -192,6 +234,11 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
         Text(stringResource(tool.description), color = DocColors.Muted)
         if (source == null) {
             Text(stringResource(R.string.supported_images), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (form && !busy && outputs == null) {
+            OutlinedButton(openPdfCompression, Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.form_existing_pdf))
+            }
         }
         if (!busy && outputs == null) {
             ActionRow {
@@ -276,6 +323,52 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                         FilterChip(flipVertical, { flipVertical = !flipVertical }, label = { Text(stringResource(R.string.flip_vertical)) })
                     }
                 }
+                if (form) {
+                    Text(stringResource(R.string.form_presets), style = MaterialTheme.typography.titleMedium)
+                    ActionRow {
+                        OutlinedButton({
+                            applyRequirement(FormRequirement("", OutputFormat.JPEG, SizeTarget(maximum = 100_000),
+                                300, 400, Pixels(3, 4)))
+                        }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.form_photo)) }
+                        OutlinedButton({
+                            applyRequirement(FormRequirement("", OutputFormat.PNG, SizeTarget(maximum = 50_000),
+                                420, 140, Pixels(3, 1)))
+                        }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.form_signature)) }
+                        OutlinedButton({
+                            applyRequirement(FormRequirement("", OutputFormat.PDF, SizeTarget(maximum = 500_000),
+                                width = 1200))
+                        }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.form_document)) }
+                    }
+                }
+                if (targeted) {
+                    NumberField(width, { width = it }, R.string.optional_width)
+                    NumberField(height, { height = it }, R.string.optional_height)
+                    NumberField(ratioWidth, { ratioWidth = it }, R.string.aspect_width)
+                    NumberField(ratioHeight, { ratioHeight = it }, R.string.aspect_height)
+                    Text(stringResource(R.string.target_crop_help), color = DocColors.Muted)
+                    formOptions?.let { planned ->
+                        runCatching { outputDimensions(pixels, planned) }.getOrNull()?.let {
+                            TechnicalText(stringResource(R.string.planned_size, it.width, it.height))
+                        }
+                    }
+                    if (form) {
+                        ActionRow {
+                            OutlinedButton({ rotation = (rotation + 90) % 360 }, Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.rotate, rotation))
+                            }
+                            FilterChip(crop == CropRatio.FREEFORM, {
+                                crop = if (crop == CropRatio.FREEFORM) CropRatio.ORIGINAL else CropRatio.FREEFORM
+                            }, { Text(stringResource(R.string.freeform)) }, modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                        if (crop == CropRatio.FREEFORM) {
+                            Text(stringResource(R.string.crop_insets_help), color = DocColors.Muted)
+                            CropEdge(R.string.crop_left, cropLeft, cropRight) { cropLeft = it }
+                            CropEdge(R.string.crop_top, cropTop, cropBottom) { cropTop = it }
+                            CropEdge(R.string.crop_right, cropRight, cropLeft) { cropRight = it }
+                            CropEdge(R.string.crop_bottom, cropBottom, cropTop) { cropBottom = it }
+                        }
+                    }
+                }
                 if (tool == Tool.PDF) {
                     Text(stringResource(R.string.paper_size), style = MaterialTheme.typography.titleMedium)
                     Choices(PaperSize.entries, paper, ::paperLabel) { paper = it }
@@ -285,34 +378,36 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                         modifier = Modifier.semantics { contentDescription = marginLabel })
                     Text(stringResource(R.string.pdf_resolution), color = DocColors.Muted)
                 } else {
-                    FormatSelection(format) { format = it }
+                    FormatSelection(format, includePdf = form) { format = it }
                     if (format != OutputFormat.PNG) {
                         val qualityLabel = stringResource(R.string.quality, quality)
                         Text(qualityLabel)
                         Slider(quality.toFloat(), { quality = it.toInt() }, valueRange = 1f..100f,
                             modifier = Modifier.semantics { contentDescription = qualityLabel })
-                    } else if (tool == Tool.COMPRESS) {
+                    } else if (targeted) {
                         Text(stringResource(R.string.png_quality), color = DocColors.Muted)
                     }
-                    if (format == OutputFormat.JPEG) Text(stringResource(R.string.jpeg_alpha), color = DocColors.Muted)
+                    if (targeted && format != OutputFormat.PNG) Text(stringResource(R.string.lossy_encoding), color = DocColors.Muted)
+                    if (format == OutputFormat.JPEG || (form && format == OutputFormat.PDF)) Text(stringResource(R.string.jpeg_alpha), color = DocColors.Muted)
                 }
-                if (tool == Tool.COMPRESS) {
-                    NumberField(target, { target = it }, R.string.optional_target)
+                if (targeted) {
+                    SizeFields(minimum, { minimum = it }, target, { target = it }, sizeUnit) { sizeUnit = it }
                     if (isBatch) Text(stringResource(R.string.target_per_image), color = DocColors.Muted)
-                    ActionRow {
-                        FilterChip(!targetMb, { targetMb = false }, label = { Text(stringResource(R.string.kb)) })
-                        FilterChip(targetMb, { targetMb = true }, label = { Text(stringResource(R.string.mb)) })
-                    }
+                    if (form) SavedRequirements(pdf = false, current = {
+                        requirement().also { outputDimensions(pixels, it.options(options)) }
+                    }, apply = ::applyRequirement, report = {
+                        if (it == R.string.requirement_saved) notice = it else localMessage = it
+                    })
                 }
                 Button(
                     onClick = {
                         compare = false
                         localMessage = null
-                        val amount = target.toLongOrNull()
-                        if (tool == Tool.COMPRESS && target.isNotBlank() && (amount == null || amount <= 0)) {
-                            localMessage = R.string.error_target_number
-                        } else {
-                            model.process(tool, options)
+                        notice = null
+                        try {
+                            model.process(tool, if (targeted) requirement().options(options) else options)
+                        } catch (error: ProcessingFailure) {
+                            localMessage = failureLabel(error.reason)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = DocColors.Background),
@@ -346,7 +441,7 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
             Text(stringResource(R.string.result), style = MaterialTheme.typography.titleMedium)
             ImagePreview(if (compare && source != null) source.preview else result.preview,
                 if (compare) R.string.source_preview else R.string.result_preview)
-            if (result.pages == null && source != null) {
+            if ((result.pages == null || form) && source != null) {
                 OutlinedButton({ compare = !compare }) {
                     Text(stringResource(if (compare) R.string.show_after else R.string.show_before))
                 }
@@ -358,8 +453,10 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
                 result.pixels?.let { ImageDetails(it, result.bytes, result.format) }
             }
             result.pages?.let { TechnicalText(stringResource(R.string.pdf_details, it, byteLabel(result.bytes))) }
-            if (tool == Tool.COMPRESS && source != null) {
-                TechnicalText(stringResource(R.string.input_output, byteLabel(source.bytes), byteLabel(result.bytes)))
+            if (targeted && source != null) {
+                SizeComparison(source.bytes, result.bytes)
+                Text(stringResource(if (result.format == OutputFormat.PNG) R.string.png_quality else R.string.lossy_encoding),
+                    color = DocColors.Muted)
             }
             ActionRow {
                 Button(onClick = {
@@ -396,6 +493,7 @@ fun ToolScreen(tool: Tool, settings: UserSettings, model: ToolViewModel, back: (
         if (source != null && !busy) TextButton({ confirm = Confirm.DISCARD }) { Text(stringResource(R.string.discard)) }
         if (state.cancelled) Text(stringResource(R.string.operation_cancelled), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (state.saved) Text(stringResource(R.string.saved), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        notice?.let { Text(stringResource(it), color = DocColors.Text) }
         val error = localMessage ?: state.error?.let(::failureLabel)
         error?.let {
             Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
@@ -489,9 +587,10 @@ private fun ImagePreview(bitmap: Bitmap, description: Int) {
 }
 
 @Composable
-fun FormatSelection(format: OutputFormat, select: (OutputFormat) -> Unit) {
+fun FormatSelection(format: OutputFormat, includePdf: Boolean = false, select: (OutputFormat) -> Unit) {
     Text(stringResource(R.string.output_format), style = MaterialTheme.typography.titleMedium)
-    Choices(listOf(OutputFormat.JPEG, OutputFormat.PNG, OutputFormat.WEBP), format, ::formatLabel, select)
+    val formats = if (includePdf) OutputFormat.entries else OutputFormat.entries.filterNot { it == OutputFormat.PDF }
+    Choices(formats, format, ::formatLabel, select)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -510,9 +609,9 @@ private fun <T> Choices(options: List<T>, current: T, label: (T) -> Int, select:
 }
 
 @Composable
-private fun NumberField(value: String, update: (String) -> Unit, label: Int, suggestion: String? = null) {
+internal fun NumberField(value: String, update: (String) -> Unit, label: Int, suggestion: String? = null) {
     OutlinedTextField(
-        value, { incoming -> update(incoming.mapNotNull { it.digitToIntOrNull()?.digitToChar() }.joinToString("").take(8)) },
+        value, { incoming -> update(incoming.mapNotNull { it.digitToIntOrNull()?.digitToChar() }.joinToString("").take(12)) },
         Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) }, placeholder = { suggestion?.let { Text(it) } },
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -564,4 +663,22 @@ internal fun failureLabel(failure: Failure): Int = when (failure) {
     Failure.TARGET -> R.string.error_target
     Failure.DESTINATION -> R.string.error_destination
     Failure.PROCESS -> R.string.error_process
+    Failure.SIZE_RANGE -> R.string.error_size_range
+    Failure.ASPECT -> R.string.error_aspect
+    Failure.STORAGE -> R.string.error_storage
+    Failure.SIGNED_PDF -> R.string.error_signed_pdf
 }
+
+private fun FormRequirement.options(base: Options): Options = base.copy(
+    width = width,
+    height = height,
+    resize = when {
+        width != null && height != null -> ResizeMode.EXACT
+        width != null -> ResizeMode.WIDTH
+        height != null -> ResizeMode.HEIGHT
+        else -> null
+    },
+    aspect = aspect ?: if (width != null && height != null) Pixels(width, height) else null,
+    minimumBytes = size.minimum,
+    targetBytes = size.maximum,
+)

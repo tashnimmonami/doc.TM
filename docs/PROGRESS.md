@@ -61,3 +61,31 @@ Camera scanning and existing PDF editing were pending at this milestone. Form Re
 - No physical handset was attached. Physical preview and capture latency, live automatic shutter behavior, edge tracking under glare and motion, flash illumination, focus and exposure, device-specific orientation behavior, and camera interruption and recovery remain unverified. API 26 and low-memory hardware also remain unverified.
 - A system-picker smoke test imported two synthetic images, opened the corrected preview, moved the first page later, and saved a two-page PDF through Android. The saved PDF contained the portrait page first and the landscape page second. Both input files stayed byte-identical. The selected export page remained open when the emulator rotated to landscape. Discarding the session left its private cache empty.
 - Release APK assembly and lint were stopped under host memory pressure. The debug APK and Android tests were rebuilt and verified separately.
+
+## Phase 5 target-size compression and Form Ready
+
+- Image compression accepts inclusive minimum and maximum file sizes, fixed pixel dimensions and custom aspect ratios. JPEG and WebP use bounded quality probes. PNG uses lossless encoding. Form Ready adds photo, signature and document starting presets, manual trimming and rotation, and single-page PDF export from an image.
+- Compressor results show source and actual output bytes, size change, dimensions and a before-and-after preview. The app checks the encoded format, dimensions and size before enabling Save or Share. Unsatisfied size or aspect requirements produce an error.
+- Existing PDF compression preserves document content when Flate stream optimization can meet the size range. An unchanged original is identified when it already fits and optimization adds no benefit. Explicit lossy mode rasterizes pages, which removes selectable text and interactive document features. The result is reopened to verify page count, displayed dimensions and file size. Signed PDFs are rejected.
+- Existing PDF inputs are limited to 64 MiB and 250 pages. Lossy PDF compression handles up to 50 pages and tries at most nine resolution and quality combinations. Images retain the existing input and output limits. Form Ready can store up to 24 named requirement sets locally, including separate settings for images and existing PDFs.
+
+### Phase 5 validation on 16 December 2026
+
+- The debug app and Android test APKs built using JDK 17 and Android SDK 36. All 11 host tests and 30 Android instrumentation tests passed. Android tests ran on the API 36 emulator in airplane mode with Wi-Fi off.
+- Synthetic tests covered exact PNG byte limits, JPEG and WebP quality adjustment, conflicting dimensions and aspect ratios, an image embedded at the requested pixel dimensions in a one-page PDF, and local requirements saved and loaded by source type.
+- For lossless PDF compression, tests compared the original and output’s decoded page drawing streams, extracted text and page geometry. Lossy PDF tests verified the target range, rotated page dimensions, failure of an impossible lossless target and cleanup after cancellation. A host test simulated insufficient working space. The emulator’s storage was kept available for the other tests.
+- Debug APK signature and 16 KiB ZIP alignment checks passed. The packaged permission audit found camera and the app’s signature-scoped receiver permission.
+- In an Android system-picker smoke test, a synthetic PDF went from 156,731 to 1,512 bytes with a 20 KB maximum. The saved PDF kept its selectable text and 360 × 500 pt page size. The source file stayed byte-identical.
+
+## Phase 6 offline OCR and searchable PDF
+
+- Added English, Hindi and bilingual recognition with packaged, checksum-verified tessdata_fast models. OCR accepts images and PDFs, offers grayscale and optional contrast enhancement, and reports page and native recognition progress.
+- The review screen supports per-page edits and clipboard copying and can save the edited text as UTF-8. Searchable PDFs use the original recognition positions. The app processes PDF pages incrementally, preserves their visible artwork and retains existing selectable text. It closes cancelled jobs and clears model and page scratch files.
+- The engine, alternatives, dependency provenance, security considerations and accuracy limits are documented in [Offline OCR](OCR.md).
+
+### Phase 6 validation on 16 December 2026
+
+- The debug and Android test APKs built with JDK 17 and Android SDK 36. The debug APK passed signature, 16 KiB ZIP alignment and permission checks. Both traineddata assets matched the pinned files in the packaged APK. The resolved Tesseract4Android AAR matched its recorded SHA-256.
+- All five OCR instrumentation tests passed in a newly created API 36 x86_64 emulator profile with airplane mode enabled and Wi-Fi off. They covered English, Hindi and bilingual recognition, extractable Hindi text, rotated and cropped scanned PDF pages, identical rendered page pixels, no duplicate layer over existing text, cancellation cleanup and edited UTF-8 TXT output. The verification profile was removed after testing.
+- All 11 host tests and all 36 Android instrumentation tests passed on the final debug build.
+- An offline system-picker smoke test imported a synthetic bilingual image and saved a one-page searchable PDF. Poppler extracted both English and Hindi from the saved PDF. The source image stayed byte-identical. Discarding the OCR session left its private cache empty.

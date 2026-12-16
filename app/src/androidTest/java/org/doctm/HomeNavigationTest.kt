@@ -29,6 +29,22 @@ class HomeNavigationTest {
         compose.onNodeWithText("Import from gallery").assertIsDisplayed()
     }
 
+    @Test fun opensFormReadyAndItsExistingPdfWorkflow() {
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search tools").performTextInput("form ready")
+        compose.onNodeWithText("Form Ready").performClick()
+        compose.onNodeWithText("Select image").assertIsDisplayed()
+        compose.onNodeWithText("Prepare an existing PDF").performClick()
+        compose.onNodeWithText("Compress PDF").assertIsDisplayed()
+    }
+
+    @Test fun opensOfflineOcrFromSearch() {
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search tools").performTextInput("ocr")
+        compose.onNodeWithText("OCR and searchable PDF").performClick()
+        compose.onNodeWithText("Select image or PDF").assertIsDisplayed()
+    }
+
     @Test fun searchesAvailableTools() {
         compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("Search tools").performTextInput("metadata")

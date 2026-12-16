@@ -91,7 +91,7 @@ class PdfRenderService : Service() {
                         else -> Bitmap.CompressFormat.PNG
                     }
                     ParcelFileDescriptor.AutoCloseOutputStream(output).use {
-                        if (!bitmap.compress(codec, 90, it)) throw PdfException(PdfProblem.WRITE)
+                        if (!bitmap.compress(codec, data.getInt("quality", 90).coerceIn(1, 100), it)) throw PdfException(PdfProblem.WRITE)
                     }
                     reply.data = Bundle().apply {
                         putInt("width", dimensions.width)

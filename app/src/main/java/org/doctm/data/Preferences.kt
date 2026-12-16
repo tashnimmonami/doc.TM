@@ -11,6 +11,8 @@ import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.doctm.processing.OutputFormat
+import org.doctm.processing.Failure
+import org.doctm.processing.ProcessingFailure
 
 private val Context.settings by preferencesDataStore("settings")
 
@@ -24,9 +26,13 @@ data class UserSettings(
 class Preferences(context: Context) {
     private val store = context.settings
 
-    val values = store.data.catch {
+    private val localValues = store.data.catch {
         if (it is IOException) emit(emptyPreferences()) else throw it
-    }.map {
+    }
+
+    val requirements = localValues.map { FormRequirement.read(it[REQUIREMENTS]) }
+
+    val values = localValues.map {
         UserSettings(
             displayName = it[NAME].orEmpty(),
             format = OutputFormat.entries.firstOrNull { format ->
@@ -54,7 +60,24 @@ class Preferences(context: Context) {
         store.edit { it[HAPTICS] = value }
     }
 
+    suspend fun saveRequirement(value: FormRequirement) {
+        store.edit { settings ->
+            val previous = FormRequirement.read(settings[REQUIREMENTS])
+            val remaining = previous.filterNot { it.name == value.name && it.existingPdf == value.existingPdf }
+            if (remaining.size >= 24) throw ProcessingFailure(Failure.LIMIT)
+            settings[REQUIREMENTS] = org.json.JSONArray((listOf(value) + remaining).map(FormRequirement::encode)).toString()
+        }
+    }
+
+    suspend fun deleteRequirement(value: FormRequirement) {
+        store.edit { settings ->
+            val remaining = FormRequirement.read(settings[REQUIREMENTS]).filterNot { it == value }
+            settings[REQUIREMENTS] = org.json.JSONArray(remaining.map(FormRequirement::encode)).toString()
+        }
+    }
+
     private companion object {
+        val REQUIREMENTS = stringPreferencesKey("form_requirements")
         val NAME = stringPreferencesKey("display_name")
         val FORMAT = stringPreferencesKey("image_format")
         val QUALITY = intPreferencesKey("image_quality")

@@ -185,6 +185,9 @@ fun Information(title: Int, body: Int?, back: () -> Unit) {
             val context = LocalContext.current
             var selected by rememberSaveable { mutableStateOf<String?>(null) }
             val licenses = listOf(
+                "Tesseract4Android · Tesseract · tessdata_fast" to "tesseract_android",
+                "OCR native dependency notices" to "ocr_native_notices",
+                "Noto Sans · Noto Sans Devanagari" to "noto_ocr",
                 "OpenCV" to "opencv",
                 "PDFBox-Android" to "pdfbox_android_license",
                 "PDFBox notices" to "pdfbox_android_notice",

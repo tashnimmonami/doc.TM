@@ -9,3 +9,5 @@ Private cache holds temporary sources and results. Replacing a source, retrying,
 The app keeps only an optional display name and tool defaults in local preferences. Re-encoding image pixels does not copy imported EXIF or GPS tags. Visible content remains in the resulting image.
 
 Opening the scanner camera requests Android camera permission. The app processes preview frames in memory and keeps captured photos only in its private working session. Importing existing photos through the system picker works with camera permission denied.
+
+OCR reads bundled models and processes rendered pixels offline. Recognized text and edits stay in memory and working PDFs stay in private cache until the user saves. TXT and PDF use the local-only system picker. Clipboard copying is user-initiated and marks the clip sensitive. Android keyboards and apps that receive clipboard text have their own privacy behavior.

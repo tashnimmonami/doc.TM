@@ -33,6 +33,8 @@ import org.doctm.ui.DocColors
 import org.doctm.ui.DocTheme
 import org.doctm.ui.Home
 import org.doctm.ui.Information
+import org.doctm.ui.OcrScreen
+import org.doctm.ui.OcrViewModel
 import org.doctm.ui.PdfScreen
 import org.doctm.ui.PdfViewModel
 import org.doctm.ui.Settings
@@ -76,17 +78,21 @@ private fun DocNavigation(app: DocApplication) {
             composable("tool/{tool}", arguments = listOf(navArgument("tool") { type = NavType.StringType })) {
                 val tool = Tool.valueOf(requireNotNull(it.arguments?.getString("tool")))
                 when (tool) {
+                    Tool.OCR -> {
+                        val model: OcrViewModel = viewModel()
+                        OcrScreen(model, back)
+                    }
                     Tool.SCAN -> {
                         val model: ScanViewModel = viewModel()
                         ScanScreen(model, back)
                     }
-                    Tool.PDF_VIEW, Tool.PDF_EDIT, Tool.PDF_IMAGES -> {
+                    Tool.PDF_VIEW, Tool.PDF_EDIT, Tool.PDF_IMAGES, Tool.PDF_COMPRESS -> {
                         val model: PdfViewModel = viewModel()
                         PdfScreen(tool, model, back)
                     }
                     else -> {
                         val model: ToolViewModel = viewModel()
-                        ToolScreen(tool, settings, model, back)
+                        ToolScreen(tool, settings, model, back) { openTool(Tool.PDF_COMPRESS) }
                     }
                 }
             }

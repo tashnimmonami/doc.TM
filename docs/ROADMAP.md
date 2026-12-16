@@ -10,4 +10,4 @@
 8. Validated format conversion, batch operations and combined workflows.
 9. Accessibility, performance and release validation. The supplied specification ends partway through this phase heading.
 
-Initial tools from later phases can exercise the shared workflow early. OCR and Form Ready remain planned. Advanced Office formats, redaction and cryptographic signing require dedicated evaluation.
+Initial tools from later phases can exercise the shared workflow early. Advanced Office formats, redaction and cryptographic signing require dedicated evaluation.

@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.opencv)
+    implementation(libs.tesseract)
     implementation(libs.pdfbox)
     implementation(libs.bcprov)
     implementation(libs.bcpkix)

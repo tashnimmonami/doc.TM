@@ -25,7 +25,10 @@ const val PDF_MAX_FILE_BYTES = 64L * 1024 * 1024
 const val PDF_MAX_TOTAL_BYTES = 128L * 1024 * 1024
 const val PDF_MAX_OUTPUT_BYTES = 192L * 1024 * 1024
 
-data class PdfPageInfo(val width: Float, val height: Float, val rotation: Int)
+data class PdfPageInfo(val width: Float, val height: Float, val rotation: Int, val userUnit: Float = 1f) {
+    val displayWidth get() = if (rotation % 180 == 0) width else height
+    val displayHeight get() = if (rotation % 180 == 0) height else width
+}
 data class PdfPageSource(val file: File, val index: Int, val turn: Int = 0)
 
 enum class PdfProblem { INVALID, ENCRYPTED, LIMIT, RENDER, WRITE }
@@ -47,7 +50,7 @@ class PdfPages(context: Context) {
                 val crop = page.cropBox
                 checkBox(media)
                 checkBox(crop)
-                result += PdfPageInfo(crop.width, crop.height, page.rotation)
+                result += PdfPageInfo(crop.width, crop.height, page.rotation, page.userUnit)
             }
             if (result.isEmpty() || result.size != document.numberOfPages) throw PdfException(PdfProblem.INVALID)
             result
@@ -141,7 +144,7 @@ class PdfPages(context: Context) {
         ) throw PdfException(PdfProblem.INVALID)
     }
 
-    private suspend fun <T> withDocument(file: File, scratch: File, read: suspend (PDDocument) -> T): T {
+    internal suspend fun <T> withDocument(file: File, scratch: File, read: suspend (PDDocument) -> T): T {
         checkHeader(file)
         try {
             val input = RandomAccessBufferedFileInputStream(file)

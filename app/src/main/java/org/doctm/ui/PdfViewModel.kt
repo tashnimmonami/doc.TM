@@ -31,6 +31,9 @@ import org.doctm.processing.PDF_MAX_FILE_BYTES
 import org.doctm.processing.PDF_MAX_OUTPUT_BYTES
 import org.doctm.processing.PDF_MAX_PAGES
 import org.doctm.processing.PDF_MAX_TOTAL_BYTES
+import org.doctm.processing.PdfCompression
+import org.doctm.processing.PdfCompressionMethod
+import org.doctm.processing.SizeTarget
 import org.doctm.processing.PdfException
 import org.doctm.processing.PdfPageInfo
 import org.doctm.processing.PdfPageSource
@@ -54,6 +57,7 @@ data class PdfResult(
     val bytes: Long = file.length(),
     val pages: Int? = null,
     val pixels: Pixels? = null,
+    val compression: PdfCompressionMethod? = null,
 )
 
 data class PdfState(
@@ -235,6 +239,18 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     add(PdfResult(file, "application/pdf", pages = group.size))
                 }
             }
+        }
+    }
+
+    fun compress(target: SizeTarget, allowLossy: Boolean) {
+        val current = state.value
+        if (current.documents != 1) return
+        val source = current.pages.firstOrNull()?.source?.file ?: return
+        export { destination ->
+            val result = PdfCompression(editor, renderer).compress(source, destination, target, allowLossy) { done, total ->
+                mutable.update { it.copy(progress = WorkProgress(done, total)) }
+            }
+            listOf(PdfResult(result.file, OutputFormat.PDF.mime, pages = current.pages.size, compression = result.method))
         }
     }
 

@@ -27,12 +27,12 @@ class PdfRenderClient(context: Context) {
     private var connection: Connection? = null
     private var closed = false
 
-    suspend fun render(page: PdfPageSource, output: File, side: Int, format: OutputFormat, enlarge: Boolean): Pixels =
+    suspend fun render(page: PdfPageSource, output: File, side: Int, format: OutputFormat, enlarge: Boolean, quality: Int = 90): Pixels =
         withContext(Dispatchers.IO) {
             access.withLock {
                 if (closed) throw PdfException(PdfProblem.RENDER)
                 try {
-                    withTimeoutOrNull(30_000) { request(page, output, side, format, enlarge) }
+                    withTimeoutOrNull(30_000) { request(page, output, side, format, enlarge, quality) }
                         ?: throw PdfException(PdfProblem.RENDER)
                 } catch (error: PdfException) {
                     if (error.problem == PdfProblem.RENDER) disconnect()
@@ -46,7 +46,7 @@ class PdfRenderClient(context: Context) {
             }
         }
 
-    private suspend fun request(page: PdfPageSource, output: File, side: Int, format: OutputFormat, enlarge: Boolean): Pixels {
+    private suspend fun request(page: PdfPageSource, output: File, side: Int, format: OutputFormat, enlarge: Boolean, quality: Int): Pixels {
         val binding = connection ?: Connection().also {
             val intent = Intent(app, PdfRenderService::class.java)
             if (!app.bindService(intent, it, Context.BIND_AUTO_CREATE)) throw PdfException(PdfProblem.RENDER)
@@ -73,6 +73,7 @@ class PdfRenderClient(context: Context) {
                             putInt("side", side)
                             putString("format", format.name)
                             putBoolean("enlarge", enlarge)
+                            putInt("quality", quality)
                         }
                     })
                 }

@@ -16,7 +16,6 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.io.RandomAccessFile
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
@@ -184,7 +183,7 @@ class ImageEngine {
 
     fun render(file: File, info: ImageInfo, result: Pixels, options: Options): Bitmap {
         val rotated = rotatedDimensions(info.pixels, options.rotation)
-        val crop = cropBounds(rotated, options.crop, options.cropInsets)
+        val crop = cropBounds(rotated, options)
         val matrix = transform(info.orientation, options)
         normalize(matrix, info.raw)
         val region = Rect(0, 0, info.raw.width, info.raw.height)
@@ -224,7 +223,7 @@ class ImageEngine {
 
     fun editPreview(source: SourceImage, options: Options): Bitmap {
         val rotated = rotatedDimensions(source.info.pixels, options.rotation)
-        val crop = cropBounds(rotated, options.crop, options.cropInsets)
+        val crop = cropBounds(rotated, options)
         val result = crop.pixels.boundedDimension(560)
         val bitmap = source.preview
         val draw = transform(1, options)
@@ -285,46 +284,96 @@ class ImageEngine {
         basename: String = "doc",
         previewSide: Int = 640,
         byteBudget: Long = MAX_EXPORT_BYTES,
+        allowPdf: Boolean = false,
     ): Export {
-        if (options.format == OutputFormat.PDF || options.quality !in 1..100) {
+        if ((!allowPdf && options.format == OutputFormat.PDF) || options.quality !in 1..100) {
             throw ProcessingFailure(Failure.UNSUPPORTED)
         }
+        val target = SizeTarget(options.minimumBytes, options.targetBytes)
+        target.validate()
         val size = outputDimensions(source.info.pixels, options)
         val file = File(directory, "$basename.${options.format.extension}")
-        val bitmap = render(source.file, source.info, size, options)
+        var verified = false
         try {
-            encode(bitmap, file, options.format, options.quality, byteBudget)
-            val target = options.targetBytes
-            if (target != null && file.length() > target) {
-                if (options.format == OutputFormat.PNG) throw ProcessingFailure(Failure.TARGET)
-                fitTarget(bitmap, file, options, target, byteBudget)
+            checkWorkingSpace(directory, target.minimum ?: 0)
+            val bitmap = render(source.file, source.info, size, options)
+            try {
+                val limit = minOf(byteBudget, target.maximum ?: byteBudget)
+                val jpeg = if (options.format == OutputFormat.PDF) File.createTempFile("form-", ".jpg", directory) else null
+                try {
+                    val encodeCandidate: suspend (File, Int) -> Unit = { candidate, quality ->
+                        if (jpeg == null) encode(bitmap, candidate, options.format, quality, limit)
+                        else {
+                            encode(bitmap, jpeg, OutputFormat.JPEG, quality, limit)
+                            writeFormPdf(jpeg, candidate, size, limit)
+                        }
+                    }
+                    if (target.constrained) fitTarget(file, options, target, limit, encodeCandidate)
+                    else encodeCandidate(file, options.quality)
+                } finally {
+                    jpeg?.delete()
+                }
+            } finally {
+                bitmap.recycle()
             }
+            coroutineContext.ensureActive()
+            if (!target.accepts(file.length())) throw ProcessingFailure(Failure.PROCESS)
+            val isPdf = options.format == OutputFormat.PDF
+            val preview = if (isPdf) previewScanPdf(file, 0, 1) else {
+                val info = inspect(file)
+                if (info.pixels != size || info.format != options.format) throw ProcessingFailure(Failure.PROCESS)
+                preview(file, info, previewSide)
+            }
+            val result = Export(file, options.format, preview, pixels = size, pages = if (isPdf) 1 else null)
+            verified = true
+            return result
         } finally {
-            bitmap.recycle()
+            if (!verified) file.delete()
         }
-        coroutineContext.ensureActive()
-        val info = inspect(file)
-        if (info.pixels != size || info.format != options.format) throw ProcessingFailure(Failure.PROCESS)
-        return Export(file, options.format, preview(file, info, previewSide), pixels = size)
     }
 
-    private suspend fun fitTarget(bitmap: Bitmap, output: File, options: Options, limit: Long, byteBudget: Long) {
-        val candidate = File(output.parentFile, "candidate")
+    private suspend fun fitTarget(
+        output: File,
+        options: Options,
+        target: SizeTarget,
+        limit: Long,
+        encodeCandidate: suspend (File, Int) -> Unit,
+    ) {
+        // Retain the highest-quality measured match. A few evenly spaced probes cover
+        // codec size irregularities beyond the binary search path.
+        val candidate = File.createTempFile("encode-", ".tmp", output.parentFile)
+        val measured = mutableMapOf<Int, Long>()
+        var best = 0
+        suspend fun probe(quality: Int): Long {
+            measured[quality]?.let { return it }
+            val bytes = try {
+                encodeCandidate(candidate, quality)
+                candidate.length()
+            } catch (error: ProcessingFailure) {
+                if (error.reason != Failure.LIMIT) throw error
+                Long.MAX_VALUE
+            }
+            measured[quality] = bytes
+            if (quality > best && bytes <= limit && target.accepts(bytes)) {
+                if (!candidate.renameTo(output)) throw ProcessingFailure(Failure.WRITE)
+                best = quality
+            }
+            return bytes
+        }
         try {
-            encode(bitmap, output, options.format, 1, byteBudget)
-            if (output.length() > limit) throw ProcessingFailure(Failure.TARGET)
-            var low = 2
-            var high = options.quality - 1
-            while (low <= high) {
-                val quality = (low + high) / 2
-                encode(bitmap, candidate, options.format, quality, byteBudget)
-                if (candidate.length() <= limit) {
-                    if (!candidate.renameTo(output)) throw ProcessingFailure(Failure.WRITE)
-                    low = quality + 1
-                } else {
-                    high = quality - 1
+            val first = probe(options.quality)
+            if (best == 0 && options.format != OutputFormat.PNG && first > limit) {
+                var low = 1
+                var high = options.quality - 1
+                while (low <= high) {
+                    val quality = (low + high) / 2
+                    if (probe(quality) > limit) high = quality - 1 else low = quality + 1
                 }
             }
+            if (best == 0 && options.format != OutputFormat.PNG) {
+                for (fraction in 3 downTo 0) probe(1 + (options.quality - 1) * fraction / 4)
+            }
+            if (best == 0) throw ProcessingFailure(Failure.TARGET)
         } finally {
             candidate.delete()
         }
@@ -338,36 +387,8 @@ class ImageEngine {
             OutputFormat.WEBP -> if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
             OutputFormat.PDF -> throw ProcessingFailure(Failure.UNSUPPORTED)
         }
-        val context = coroutineContext
-        context.ensureActive()
-        var exceeded = false
-        file.outputStream().buffered().use { output ->
-            val bounded = object : OutputStream() {
-                private var remaining = limit
-
-                private fun reserve(count: Int) {
-                    context.ensureActive()
-                    remaining -= count
-                    if (remaining < 0) {
-                        exceeded = true
-                        throw ProcessingFailure(Failure.LIMIT)
-                    }
-                }
-
-                override fun write(value: Int) {
-                    reserve(1)
-                    output.write(value)
-                }
-
-                override fun write(buffer: ByteArray, offset: Int, count: Int) {
-                    reserve(count)
-                    output.write(buffer, offset, count)
-                }
-            }
-            val encoded = bitmap.compress(codec, quality, bounded)
-            context.ensureActive()
-            if (exceeded) throw ProcessingFailure(Failure.LIMIT)
-            if (!encoded) throw ProcessingFailure(Failure.WRITE)
+        writeBounded(file, limit) {
+            if (!bitmap.compress(codec, quality, it)) throw ProcessingFailure(Failure.WRITE)
         }
     }
 
