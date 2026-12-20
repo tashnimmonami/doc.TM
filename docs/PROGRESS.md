@@ -142,3 +142,9 @@ Camera scanning and existing PDF editing were pending at this milestone. Form Re
 - The optimized build also imported and corrected a synthetic scan, then saved a one-page PDF through Android’s picker. An advanced PDF smoke test saved an AES-256 copy. Poppler independently confirmed encryption, rejection of an empty password and text fidelity. Both source files were byte-identical after saving.
 - Left the optimized app’s home screen open in the live Android preview with airplane mode on, Wi-Fi and mobile data off. The secondary 16 KiB emulator was stopped after testing.
 - Remaining public release gates are recorded in the [v0.1.0 checklist](releases/v0.1.0-checklist.md). No tag, push, GitHub release or Play upload was made.
+
+### 17 December 2026 per-architecture APKs
+
+- Added `scripts/build-abi-apks.sh` to derive standalone, aligned APKs from the verified unsigned universal release. The development-signed downloads are 39.8 MiB for `arm64-v8a`, 30.0 MiB for `armeabi-v7a`, 71.1 MiB for `x86_64` and 57.5 MiB for `x86`, versus 171.7 MiB for the universal development-signed APK.
+- All four development-signed APKs passed signature, permission, exact ABI, alignment, OCR model and SHA-256 checksum checks. Each unsigned package matched the universal APK byte for byte on every retained entry. The verifier rejected the universal APK when asked to validate a single ABI.
+- The smaller `x86_64` APK installed over the previous development-signed build and launched on the API 36 emulator with airplane mode on, Wi-Fi off and mobile data off. The ARM and 32-bit x86 files were verified at the package level. Shell syntax checks and `git diff --check` passed.

@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 2 || ( "$1" != signed && "$1" != unsigned ) ]]; then
-    echo "Usage: $0 signed|unsigned path/to/app.apk" >&2
+if [[ $# -lt 2 || $# -gt 3 || ( "$1" != signed && "$1" != unsigned ) ]]; then
+    echo "Usage: $0 signed|unsigned path/to/app.apk [arm64-v8a|armeabi-v7a|x86_64|x86]" >&2
     exit 2
 fi
 mode=$1
 apk=$2
+abi=${3:-}
+case "$abi" in
+    ""|arm64-v8a|armeabi-v7a|x86_64|x86) ;;
+    *) echo "Unsupported ABI: $abi" >&2; exit 2 ;;
+esac
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 tools="$sdk/build-tools/36.0.0"
 if [[ -z "$sdk" || ! -f "$apk" || ! -x "$tools/aapt" || ! -x "$tools/apksigner" || ! -x "$tools/zipalign" ]]; then
@@ -42,13 +47,13 @@ elif "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
     exit 1
 fi
 
-python3 - "$apk" <<'PY'
+python3 - "$apk" "$abi" <<'PY'
 import hashlib
 import struct
 import sys
 from zipfile import ZIP_STORED, ZipFile
 
-abis = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"}
+abis = {sys.argv[2]} if sys.argv[2] else {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"}
 model_digests = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
     "hin": "4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825",
@@ -92,5 +97,6 @@ with ZipFile(sys.argv[1]) as apk:
         path = f"assets/ocr/tessdata/{language}.traineddata"
         if hashlib.sha256(apk.read(path)).hexdigest() != expected:
             sys.exit(f"Unexpected digest for {language} OCR model")
-print("Verified APK permissions, ZIP alignment, four native ABIs, 64-bit ELF alignment and local OCR models.")
+print(f"Verified APK permissions, native ABIs ({', '.join(sorted(abis))}), "
+      "ZIP alignment, 64-bit ELF alignment where applicable, and local OCR models.")
 PY

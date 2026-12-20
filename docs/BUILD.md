@@ -17,6 +17,18 @@ Use a dedicated, unlocked API 36 emulator with no personal data and substitute i
 
 The Android verification workflow builds the APKs, checks package contents and runs host and offline device tests. Its workflow artifacts are for verification. The release build applies R8 optimization and resource shrinking. Its universal APK packages OpenCV and OCR for `arm64-v8a`, `armeabi-v7a`, `x86_64` and `x86`. The audit checks 16 KiB ZIP alignment and all packaged 64-bit ELF load segments. Runtime testing on a 16 KiB target is a separate release gate. Retain the R8 mapping in `app/build/outputs/mapping/release/mapping.txt` with the exact candidate build. [Android page-size guidance](https://developer.android.com/guide/practices/page-sizes)
 
+## Smaller APKs by device architecture
+
+With Info-ZIP installed, run the ABI packaging helper on the unsigned universal build. It removes the other architectures’ libraries from each APK and verifies the resulting packages after alignment. Each standalone APK includes both offline OCR languages and the same tools. [Android ABI APKs](https://developer.android.com/build/configure-apk-splits) · [APK alignment](https://developer.android.com/tools/zipalign)
+
+```sh
+./gradlew :app:assembleRelease
+scripts/build-abi-apks.sh app/build/outputs/apk/release/app-release-unsigned.apk out/abi-apks
+scripts/verify-apk.sh unsigned out/abi-apks/app-release-arm64-v8a-unsigned.apk arm64-v8a
+```
+
+Use `adb shell getprop ro.product.cpu.abilist` to check a connected device and choose the first supported ABI listed. When signing an ABI-specific APK, use its filename as the `zipalign` input in the steps below, include the ABI in the output filename and pass the ABI as the last argument to `verify-apk.sh`. Use the same app signing identity across all APKs.
+
 ## Owner-managed APK signing
 
 The Gradle release build produces an unsigned APK. Use the owner-approved app signing keystore and alias on a trusted machine after reviewing the candidate commit. Keep the keystore and backups outside this checkout with restricted access. Enter its passwords at the signing tool’s terminal prompts. Preserve the signing identity securely for updates and record its public SHA-256 certificate fingerprint separately. If the project has no approved key yet, key provisioning requires explicit owner authorization. [Android app signing](https://developer.android.com/studio/publish/app-signing)
