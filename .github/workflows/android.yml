@@ -23,9 +23,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Install Android SDK components
-        shell: bash
-        run: |
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;default;x86_64"
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 emulator system-images;android-36;default;x86_64
       - name: Build and run host verification
         run: |
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest \
@@ -39,8 +39,11 @@ jobs:
         run: |
           sudo chmod 0666 /dev/kvm
           echo no | avdmanager create avd -n doctm-ci -k "system-images;android-36;default;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd doctm-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator-ci.log 2>&1 &
-          timeout 300 adb -s emulator-5554 wait-for-device
+          "$ANDROID_HOME/emulator/emulator" -avd doctm-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator-ci.log 2>&1 &
+          if ! timeout 90 adb -s emulator-5554 wait-for-device; then
+            adb -s emulator-5554 reconnect offline
+            timeout 210 adb -s emulator-5554 wait-for-device
+          fi
           timeout 300 bash -c '
             until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]] &&
                   [[ "$(adb -s emulator-5554 shell service check phone | tr -d "\r")" == "Service phone: found" ]]; do
